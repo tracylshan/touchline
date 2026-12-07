@@ -69,7 +69,7 @@ The included Cloudflare worker (`relay/worker.js`) can also store one shared cop
 
 ## Official standings
 
-On a team's page, paste the league's standings or rankings page under **Official standings**. An **Official standings ↗** link then appears on that team's record in Stats and on the parents' page. A new season keeps the link; update it if the league uses a new page.
+On a team's page, add one or more standings or rankings pages under **Official standings**, each with a label, for example one for the league and one for a tournament. Each link gets a button under the team name and appears on that team's record in Stats and on the parents' page. A new season keeps the links; update them if the league uses new pages.
 
 ## Captains
 

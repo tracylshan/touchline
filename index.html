@@ -580,7 +580,12 @@ function captainLine(t,g){
 }
 /* ---------- game format & clock ---------- */
 function guessFormat(name){const m=String(name||'').match(/\bU-?(\d{1,2})\b/i);return m&&+m[1]<=8?{periods:4,len:12}:{periods:2,len:25};}
-const standingsUrl=t=>{const u=String(t.standings||'').trim();return /^https?:\/\/\S+$/i.test(u)?u:'';};
+const okUrl=u=>{u=String(u||'').trim();return /^https?:\/\/\S+$/i.test(u)?u:'';};
+const standingsAll=t=>Array.isArray(t.standingsLinks)?t.standingsLinks:t.standings?[{id:'s0',label:'',url:t.standings}]:[]; // older data kept one link in t.standings
+const standingsList=t=>standingsAll(t).filter(x=>okUrl(x.url));
+const standingsText=x=>{const l=String(x.label||'').trim();return !l?'Standings':/standing|rank|table/i.test(l)?l:l+' standings';};
+function standingsEdit(t){const a=standingsAll(t).map(x=>({...x}));t.standingsLinks=a;delete t.standings;return a;}
+const fixUrl=u=>{u=String(u||'').trim();return u&&!/^https?:\/\//i.test(u)?'https://'+u.replace(/^\/+/,''):u;};
 const fmtOf=(t,g)=>(g&&g.format)||t.format||guessFormat(t.name);
 const fmtText=f=>`${f.periods} × ${f.len} min ${f.periods===4?'quarters':f.periods===2?'halves':'periods'}`;
 function perLabel(f,p){if(p>f.periods)return 'OT'+(p>f.periods+1?p-f.periods:'');return f.periods===4?'Q'+p:f.periods===2?(p===1?'1H':'2H'):'P'+p;}
@@ -690,8 +695,8 @@ function viewTeam(){
   const shareSum=!canRefresh?'':!syncOn()?'Needs sync':t.share&&t.share.on?'Link on':'Off';
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
   <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2>
-  ${(()=>{const su=standingsUrl(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su&&!sh)return '';
-    return `<div class="row quick">${su?`<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener">Standings ↗</a>`:''}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}</div>
+  ${(()=>{const su=standingsList(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su.length&&!sh)return '';
+    return `<div class="row quick">${su.map(x=>`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}</div>
 
   <div class="section"><h2>Games</h2>
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
@@ -733,10 +738,12 @@ function viewTeam(){
   <div class="row" style="align-items:end"><label class="field" style="flex:0 1 150px"><span class="label">Periods</span><select id="tPer" data-field="team-periods"><option value="4" ${f.periods===4?'selected':''}>4 quarters</option><option value="2" ${f.periods===2?'selected':''}>2 halves</option></select></label>
   <label class="field" style="flex:0 1 110px"><span class="label">Minutes each</span><input type="number" id="tLen" data-field="team-len" min="1" max="60" value="${f.len}"></label></div>
   <p class="help">Used by the game timer. You can change it for a single game on that game's page.</p>`;})())}
-  ${fold(t,'stand','Official standings',standingsUrl(t)?'Linked':'Not set',`
-  <label class="field"><span class="label">Standings or rankings link (optional)</span><input type="url" id="tStand" data-field="team-standings" value="${esc(t.standings||'')}" placeholder="https://… league standings page"></label>
-  ${standingsUrl(t)?`<div class="row"><a class="btn sm" href="${esc(standingsUrl(t))}" target="_blank" rel="noopener">Open standings ↗</a></div>`:''}
-  <p class="help">Paste the league's standings page for this team's division. A link to it shows on the Stats tab and the parents' page.</p>`)}
+  ${fold(t,'stand','Official standings',standingsList(t).length?esc(standingsList(t).map(x=>String(x.label||'').trim()||'Standings').join(', ')):'Not set',`
+  ${standingsAll(t).map((x,i)=>`<div class="feed"><div class="row" style="align-items:end"><label class="field" style="flex:1 1 130px"><span class="label">Label</span><input type="text" id="stL${i}" data-field="stand-label" data-v="${x.id}" value="${esc(x.label||'')}" placeholder="${i?'Tournament':'League'}" maxlength="40"></label>
+  <label class="field" style="flex:2 1 220px"><span class="label">Standings or rankings link</span><input type="url" id="stU${i}" data-field="stand-url" data-v="${x.id}" value="${esc(x.url||'')}" placeholder="https://… standings page"></label></div>
+  <div class="row">${okUrl(x.url)?`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">Open ↗</a>`:''}<button class="btn sm ghost ${ui.armed==='st'+x.id?'armed':'danger'}" data-act="stand-del" data-v="${x.id}">${ui.armed==='st'+x.id?'Tap to remove':'Remove'}</button></div></div>`).join('')}
+  <div class="row"><button class="btn sm ${standingsAll(t).length?'':'primary'}" data-act="stand-add">${standingsAll(t).length?'Add another link':'Add a standings link'}</button></div>
+  <p class="help">Add the standings or rankings page for each competition, for example one for the league and one for a tournament. Each one gets a button under the team name, and shows on the Stats tab and the parents' page.</p>`,!!ui.standFocus)}
   ${canRefresh?fold(t,'share','Share with other parents',shareSum,shareSection(t),/^share-/.test(ui.armed||'')):''}
   ${t.archived?`<div class="section"><div class="notice">This team is archived. It's hidden from Games and calendar updates, and its stats stay in Stats (Show archived) and Career.</div><div class="row"><button class="btn primary" data-act="unarchive">Restore team</button></div></div>`:
   fold(t,'season','New season','Archive or start next season',`
@@ -933,7 +940,7 @@ function viewStats(){
   const teams=statsTeams();
   let html=`<div class="section"><h2>Season stats</h2>${statsHeader()}${teamChips(ui.statsTeam,'stats-team',teamsArr(!!ui.showArchived))}<div class="rec">`;
   for(const t of teams){let w=0,l=0,d=0,gf=0,ga=0;for(const g of Object.values(t.games||{})){if(g.cancelled)continue;const r=result(g);if(!r)continue;gf+=r.us;ga+=r.th;r.r==='W'?w++:r.r==='L'?l++:d++;}
-    html+=`<div><span class="meta"><span class="dot" style="background:${t.color}"></span>${esc(t.name)}</span><span class="big">${w}-${l}-${d}</span><span class="meta">W-L-D · ${gf} for, ${ga} against</span>${standingsUrl(t)?`<a class="meta standings" href="${esc(standingsUrl(t))}" target="_blank" rel="noopener">Official standings ↗</a>`:''}</div>`;}
+    html+=`<div><span class="meta"><span class="dot" style="background:${t.color}"></span>${esc(t.name)}</span><span class="big">${w}-${l}-${d}</span><span class="meta">W-L-D · ${gf} for, ${ga} against</span>${standingsList(t).map(x=>`<a class="meta standings" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}</div>`;}
   html+=`</div>`;
   const rows=statsFor(teams);
   const cell=(r,k)=>k==='pk'?(r.pka?`${r.pk}/${r.pka}`:'0'):k==='y'||k==='r'?(r[k]?`<span class="card ${k}"></span> ${r[k]}`:'0'):(k==='g'?`<b>${r.g}</b>`:r[k]);
@@ -1205,6 +1212,8 @@ document.addEventListener('click',e=>{
   case 'open-team':ui.teamId=b.dataset.team;ui.view='team';ui.tab='teams';ui.armed=null;ui.notice=null;ui.rosterNotice=null;ui.paste=null;ui.pasteRoster=false;ui.newSeason=false;ui.editPlayer=null;window.scrollTo(0,0);break;
   case 'back':ui.view=ui.tab==='teams'?'team':ui.tab;ui.assistFor=null;ui.afterFinal=null;break;
   case 'color':t.color=v;touch(t.id);break;
+  case 'stand-add':{const a=standingsEdit(t);a.push({id:rid(),label:'',url:''});ui.standFocus=true;touch(t.id);render();ui.standFocus=false;const el=document.getElementById('stL'+(a.length-1));if(el)el.focus();return;}
+  case 'stand-del':if(ui.armed==='st'+v){t.standingsLinks=standingsEdit(t).filter(x=>x.id!==v);ui.armed=null;touch(t.id);}else arm('st'+v);break;
   case 'edit-player':ui.editPlayer=v;ui.armed=null;render();{const el=document.getElementById('epName');if(el){el.focus();el.select();}}return;
   case 'edit-player-cancel':ui.editPlayer=null;break;
   case 'del-player':if(ui.armed==='p'+v){t.players=t.players.filter(p=>p.id!==v);ui.armed=null;touch(t.id);}else arm('p'+v);break;
@@ -1287,7 +1296,7 @@ document.addEventListener('submit',e=>{
   switch(f.dataset.form){
   case 'new-season':{
     const keep=new Set(new FormData(f).getAll('keep'));const id='t_'+rid();
-    const nt={id,name:d.name.trim()||seasonName(t.name),color:t.color,format:t.format,standings:t.standings,share:undefined,lineage:lineageOf(t),prev:t.id,
+    const nt={id,name:d.name.trim()||seasonName(t.name),color:t.color,format:t.format,standings:t.standings,standingsLinks:t.standingsLinks&&clone(t.standingsLinks),share:undefined,lineage:lineageOf(t),prev:t.id,
       players:t.players.filter(p=>keep.has(p.id)).map(p=>({id:'p_'+rid(),key:pkey(p),num:p.num,name:p.name})),
       feeds:[],games:{},skip:t.skip,only:t.only,created:Date.now()};
     if((d.feedLabel||'').trim()||(d.feedUrl||'').trim())nt.feeds.push({id:'f_'+rid(),label:(d.feedLabel||'').trim()||'Season calendar',url:(d.feedUrl||'').trim(),last:null});
@@ -1317,7 +1326,7 @@ document.addEventListener('submit',e=>{
 document.addEventListener('change',e=>{
   const el=e.target;const k=el.dataset&&el.dataset.field;if(!k)return;if(k==='relay'){S.relay=el.value.trim();saveLocal();refreshFeeds();return;}const t=S.teams[ui.teamId];if(!t)return;const g=t.games[ui.gameId];
   if(k==='team-name'){const n=el.value.trim();if(n)t.name=n;}
-  else if(k==='team-standings'){const u=el.value.trim();if(u&&!/^https?:\/\//i.test(u)){t.standings='https://'+u.replace(/^\/+/,'');}else t.standings=u;render();}
+  else if(k==='stand-label'||k==='stand-url'){const x=standingsEdit(t).find(x=>x.id===el.dataset.v);if(x){if(k==='stand-label')x.label=el.value.trim();else x.url=fixUrl(el.value);}t.meta=Date.now();if(k==='stand-url')render();}
   else if(k==='team-skip')t.skip=el.value;
   else if(k==='team-periods'){t.format={...fmtOf(t),periods:+el.value};render();}
   else if(k==='team-len'){const n=Math.round(+el.value);if(n>=1&&n<=60){t.format={...fmtOf(t),len:n};}render();}
