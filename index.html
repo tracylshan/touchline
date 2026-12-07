@@ -989,6 +989,7 @@ function gameSummary(t,g){
 function summaryText(t,g){
   const m=gameSummary(t,g);const d=new Date(g.start);
   const lines=[`${t.name.replace(/ \(example\)$/,'')} ${m.r.us}–${m.r.th} ${g.opp||'Opponent'}${m.r.r&&m.done?' ('+({W:'Win',L:'Loss',D:'Draw'})[m.r.r]+')':''}`,
+    ...(g.desc?[g.desc]:[]),
     d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})+(g.loc?' · '+g.loc:'')];
   if(m.per)lines.push(periodLine(m.per));
   if(g.captain&&player(t,g.captain))lines.push('Captain: '+pname(t,g.captain));
@@ -1019,6 +1020,7 @@ function paintCard(t,g,cardH){
   // header
   x.fillStyle='#F5C451';x.font=`700 40px ${D}`;x.textBaseline='alphabetic';
   x.fillText((m.done?'FULL TIME':'LIVE SCORE').split('').join(String.fromCharCode(8202)),L,y);
+  if(g.desc){x.fillStyle='#FFFFFF';x.font=`italic 500 38px ${B}`;for(const ln of wrapLines(x,g.desc,R-L).slice(0,2)){y+=54;x.fillText(ln,L,y);}}
   x.fillStyle='rgba(255,255,255,0.75)';x.font=`500 34px ${B}`;
   const d=new Date(g.start);y+=58;
   x.fillText(d.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})+(g.allDay?'':' · '+fmtTime(g.start)),L,y);
