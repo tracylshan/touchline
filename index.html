@@ -527,6 +527,12 @@ function newPlayer(t,name,num){ // reuse the career link of a same-named player 
   for(const o of teamsArr(true)){if(o.id===t.id||lineageOf(o)!==lin)continue;const m=o.players.find(p=>p.name.trim().toLowerCase()===nm);if(m){key=pkey(m);break;}}
   const p={id:'p_'+rid(),num:num||'',name:name.trim()};if(key)p.key=key;t.players.push(p);return p;
 }
+function returningPlayers(t){ // players from this team's other seasons who aren't on it now, newest season's name and number
+  const have=new Set(t.players.map(pkey)),out=new Map();
+  const others=teamsArr(true).filter(o=>o.id!==t.id&&lineageOf(o)===lineageOf(t)).sort((a,b)=>(b.created||0)-(a.created||0));
+  for(const o of others)for(const p of o.players||[]){const k=pkey(p);if(have.has(k)||out.has(k))continue;out.set(k,{key:k,name:p.name,num:p.num||'',season:o.name});}
+  return [...out.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
 function seasonName(name){
   const d=new Date(),y=d.getFullYear(),m=d.getMonth();
   const label=m<6?'Spring '+y:'Fall '+y;
@@ -732,6 +738,10 @@ function viewTeam(){
   <form class="row" data-form="add-player" style="align-items:end"><label class="field" style="flex:0 0 76px"><span class="label">No.</span><input type="text" inputmode="numeric" id="pNum" name="num" maxlength="3"></label>
   <label class="field"><span class="label">Player name</span><input type="text" id="pName" name="name" required></label><button class="btn primary">Add</button></form>
   ${ui.rosterNotice&&ui.rosterNotice.teamId===t.id?`<div class="notice ${ui.rosterNotice.err?'err':''}" role="status">${esc(ui.rosterNotice.text)}</div>`:''}
+  ${(()=>{const rp=returningPlayers(t);if(!rp.length)return '';const k=t.id+':returning';
+    return `<details class="who" data-fold="${k}" ${(ui.folds||{})[k]?'open':''}><summary><span class="label">Returning players</span> <span class="meta" style="display:inline">${rp.length} from earlier seasons</span></summary>
+    <div class="section" style="padding-bottom:0"><p class="help">Tap a player to add them back. Their career stats stay linked, even if they skipped a season.</p>
+    <div class="chips" style="flex-wrap:wrap">${rp.map(p=>`<button class="chip" data-act="add-returning" data-v="${esc(p.key)}" title="Last on ${esc(p.season)}">${p.num?`<b>#${esc(p.num)}</b> `:''}${esc(p.name)} <span style="font-weight:400;opacity:.7">+</span></button>`).join('')}</div></div></details>`;})()}
   <div class="row"><button class="btn sm" data-act="roster-file">Import roster CSV</button><button class="btn sm" data-act="roster-paste">${ui.pasteRoster?'Cancel paste':'Paste roster'}</button></div>
   ${ui.pasteRoster?`<textarea id="rosterBox" placeholder="Name,Number&#10;Maya Chen,4&#10;Leo Ortiz,7"></textarea><div><button class="btn sm primary" data-act="roster-go">Import pasted roster</button></div>`:''}
   <p class="help">CSV with a Name (or First and Last) column and a Number or Jersey column. Spreadsheet exports and rows copied from a team app work. Matching names update their number.</p></div>
@@ -1234,6 +1244,7 @@ document.addEventListener('click',e=>{
   case 'open-team':ui.teamId=b.dataset.team;ui.view='team';ui.tab='teams';ui.armed=null;ui.notice=null;ui.rosterNotice=null;ui.paste=null;ui.pasteRoster=false;ui.newSeason=false;ui.editPlayer=null;window.scrollTo(0,0);break;
   case 'back':ui.view=ui.tab==='teams'?'team':ui.tab;ui.assistFor=null;ui.afterFinal=null;break;
   case 'color':t.color=v;touch(t.id);break;
+  case 'add-returning':{const r=returningPlayers(t).find(p=>p.key===v);if(r){t.players.push({id:'p_'+rid(),key:r.key,num:r.num,name:r.name});touch(t.id);}break;}
   case 'since-clear':t.since='';touch(t.id);break;
   case 'old-clean':if(ui.armed==='old-clean'){const now=Date.now();for(const g of oldSeasonGames(t)){delete t.games[g.id];(t.delGames=t.delGames||{})[g.id]=now;}t.meta=now;ui.armed=null;touch(t.id);}else arm('old-clean');break;
   case 'stand-add':{const a=standingsEdit(t);a.push({id:rid(),label:'',url:''});ui.standFocus=true;touch(t.id);render();ui.standFocus=false;const el=document.getElementById('stL'+(a.length-1));if(el)el.focus();return;}
