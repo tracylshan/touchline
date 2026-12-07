@@ -10,6 +10,6 @@ keep_vars = true                  # don't wipe variables set in the dashboard on
 # (dashboard: Storage & Databases -> KV, copy its ID).
 [[kv_namespaces]]
 binding = "TOUCHLINE_KV"
-id = "PASTE_KV_NAMESPACE_ID_HERE"
+id = "c8054e9332b2433eb5e9b11959296f1e"
 
 # SYNC_KEY is a secret, so it isn't stored here. Deploys leave it in place.
