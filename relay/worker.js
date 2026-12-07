@@ -219,14 +219,14 @@ function renderTeam(t, now) {
     }).join("");
     const pl = periodLine(t, g);
     return `<article class="game${isLive ? " is-live" : ""}">
-      <div class="g-top"><div><div class="muted small">${esc(day(g.start))}${g.allDay ? "" : " · " + esc(time(g.start))}${g.loc ? " · " + esc(g.loc) : ""}</div><div class="g-opp">${opp(g)}</div></div>
+      <div class="g-top"><div><div class="muted small">${esc(day(g.start))}${g.allDay ? "" : " · " + esc(time(g.start))}${g.loc ? " · " + esc(g.loc) : ""}</div><div class="g-opp">${opp(g)}</div>${g.desc ? `<div class="muted small g-desc">${esc(g.desc)}</div>` : ""}</div>
       <div class="g-score">${us}<span class="dash">–</span>${th}</div></div>
       <div class="g-meta">${status}${pl ? `<span class="muted small">${esc(pl)}</span>` : ""}${cap(g) ? `<span class="small cap"><span class="cb">C</span> ${esc(cap(g))}</span>` : ""}</div>
       ${goals ? `<ol class="goals">${goals}</ol>` : ""}</article>`;
   };
 
   const results = played.slice().reverse().map(gameCard).join("");
-  const sched = upcoming.map(g => `<li><span class="u-date">${esc(day(g.start))}</span><span class="u-opp">${opp(g)}</span><span class="muted small">${g.allDay ? "" : esc(time(g.start))}${g.loc ? " · " + esc(g.loc) : ""}</span>${cap(g) ? `<span class="small cap"><span class="cb">C</span> Captain: ${esc(cap(g))}</span>` : ""}</li>`).join("");
+  const sched = upcoming.map(g => `<li><span class="u-date">${esc(day(g.start))}</span><span class="u-opp">${opp(g)}</span>${g.desc ? `<span class="muted small g-desc">${esc(g.desc)}</span>` : ""}<span class="muted small">${g.allDay ? "" : esc(time(g.start))}${g.loc ? " · " + esc(g.loc) : ""}</span>${cap(g) ? `<span class="small cap"><span class="cb">C</span> Captain: ${esc(cap(g))}</span>` : ""}</li>`).join("");
   const table = rows.length ? `<div class="tbl"><table><thead><tr><th>Player</th><th class="n">GP</th><th class="n">G</th><th class="n">A</th><th class="n">Sh</th><th class="n">SOG</th><th class="n">Saves</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.p.name)}</b>${r.p.num ? ` <span class="muted">#${esc(r.p.num)}</span>` : ""}</td><td class="n">${r.gp}</td><td class="n"><b>${r.g}</b></td><td class="n">${r.a}</td><td class="n">${r.sh}</td><td class="n">${r.sog}</td><td class="n">${r.sv}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No players listed yet.</p>`;
 
   const html = `<main class="wrap">
@@ -258,7 +258,7 @@ h1,h2{font-family:var(--d);text-transform:uppercase;margin:0;letter-spacing:.01e
 .game{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:6px;margin-bottom:10px}
 .game.is-live{border-color:var(--flag)}
 .g-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
-.g-opp{font-weight:700;font-size:17px}
+.g-opp{font-weight:700;font-size:17px}.g-desc{font-style:italic}
 .g-score{font-family:var(--d);font-size:34px;font-weight:700;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}.dash{opacity:.4;margin:0 4px}
 .g-meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .res{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:6px;background:var(--chip)}

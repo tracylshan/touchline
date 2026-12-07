@@ -132,6 +132,7 @@ tr.sub td{background:var(--bg);font-size:13px;padding-block:6px}
 .oppog{background:none;border:1px solid color-mix(in srgb,var(--bg) 30%,transparent);color:var(--bg);border-radius:9px;font-size:12px;font-weight:600;padding:7px 10px;opacity:.85}
 details.who{border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--surface)}
 details.who summary{cursor:pointer}
+.gdesc{font-size:12px;color:var(--muted);font-style:italic;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
 details.fold{border-top:1px solid var(--line);padding-block:12px}
 .fold-body{padding-bottom:4px}
 details.fold>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;min-height:32px}
@@ -617,7 +618,7 @@ function gameRow(t,g){
   return `<button class="game-row" data-act="open-game" data-team="${t.id}" data-game="${g.id}">
     <div class="date"><span class="dow">${DOW[d.getDay()]}</span><span class="day">${d.getDate()}</span><span class="mon">${MON[d.getMonth()]}</span></div>
     <div class="mid"><div class="opp">${g.home===false?'at ':'vs '}${esc(g.opp||g.title)}</div>
-    <div class="meta"><span class="dot" style="background:${t.color}"></span>${esc(t.name)}${g.loc?' · '+esc(g.loc):''}</div></div>${right}</button>`;
+    <div class="meta"><span class="dot" style="background:${t.color}"></span>${esc(t.name)}${g.loc?' · '+esc(g.loc):''}</div>${g.desc?`<div class="gdesc">${esc(g.desc)}</div>`:''}</div>${right}</button>`;
 }
 function refreshBar(){
   const has=canRefresh&&teamsArr().some(t=>(t.feeds||[]).some(f=>f.url));if(!has)return '';
@@ -677,7 +678,7 @@ function viewTeam(){
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
   <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2>
   ${(()=>{const su=standingsUrl(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su&&!sh)return '';
-    return `<div class="row quick">${su?`<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener">Standings ↗</a>`:''}${sh?`<button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button><a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a>`:''}</div>`;})()}</div>
+    return `<div class="row quick">${su?`<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener">Standings ↗</a>`:''}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}</div>
 
   <div class="section"><h2>Games</h2>
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
@@ -803,6 +804,7 @@ function viewGame(){
   const mp=ui.moreFor&&player(t,ui.moreFor);
   const th=theirScore(g);
   let html=`<div class="section"><div class="back"><button class="btn ghost" data-act="back">‹ Back</button><span class="meta"><span class="dot" style="background:${t.color}"></span>${esc(t.name)} · ${fmtDay(g.start)}${g.allDay?'':' · '+fmtTime(g.start)}</span></div>
+  ${g.desc?`<div class="gdesc">${esc(g.desc)}</div>`:''}
   ${g.cancelled?'<div class="notice err">The calendar marks this game as cancelled.</div>':''}
   <div class="board"><div class="side"><span class="nm">${esc(t.name)}</span><span class="n ${ui.flashId==='us'?'flash':''}">${g.goals.length}</span><button class="oppog" data-act="opp-og">+ Opp. own goal</button></div>
   <div class="dash">–</div>
@@ -837,6 +839,7 @@ function viewGame(){
   <div class="row"><label class="field"><span class="label">Opponent</span><input type="text" id="gdOpp" data-field="game-opp" value="${esc(g.opp||'')}"></label>
   <label class="field"><span class="label">Kickoff</span><input type="datetime-local" id="gdStart" data-field="game-start" value="${localInput(g.start)}"></label></div>
   <label class="field"><span class="label">Location</span><input type="text" id="gdLoc" data-field="game-loc" value="${esc(g.loc||'')}"></label>
+  <label class="field"><span class="label">Description (optional)</span><input type="text" id="gdDesc" data-field="game-desc" maxlength="120" value="${esc(g.desc||'')}" placeholder="e.g. Fall Classic tournament, semifinal"></label>
   ${(()=>{const f=fmtOf(t,g);return `<div class="row" style="align-items:end"><label class="field" style="flex:0 1 150px"><span class="label">Periods</span><select id="gdPer" data-field="game-periods"><option value="4" ${f.periods===4?'selected':''}>4 quarters</option><option value="2" ${f.periods===2?'selected':''}>2 halves</option></select></label>
   <label class="field" style="flex:0 1 110px"><span class="label">Minutes each</span><input type="number" id="gdLen" data-field="game-len" min="1" max="60" value="${f.len}"></label>
   <span class="help" style="flex:1 1 160px;margin:0 0 10px">${g.format?'This game only. Team default: '+fmtText(fmtOf(t)):'Team default. Change it here for this game only.'}</span></div>`;})()}
@@ -1309,6 +1312,7 @@ document.addEventListener('change',e=>{
   else if(k==='team-only')t.only=el.value;
   else if(k==='game-opp'&&g){g.opp=el.value.trim();g.oppEdited=true;}
   else if(k==='game-loc'&&g)g.loc=el.value.trim();
+  else if(k==='game-desc'&&g){const d=el.value.trim();if(d)g.desc=d;else delete g.desc;render();}
   else if(k==='game-start'&&g&&el.value){const ts=new Date(el.value).getTime();if(!isNaN(ts)){g.start=ts;g.allDay=false;}}
   touch(t.id);
 });
