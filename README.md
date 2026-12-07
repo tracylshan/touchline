@@ -54,7 +54,7 @@ The included Cloudflare worker (`relay/worker.js`) can also store one shared cop
 1. In the Cloudflare dashboard, open **Storage & Databases → KV** (or **Workers KV**) and create a namespace named `touchline-data`.
 2. Open your `touchline-relay` worker → **Settings → Bindings → Add → KV namespace**. Set the variable name to `TOUCHLINE_KV` and choose `touchline-data`. Save or deploy.
 3. In the worker's **Settings → Variables and Secrets**, add a variable of type **Secret** named `SYNC_KEY`. Its value is your passphrase: at least 12 characters, for example four random words. Save or deploy.
-4. Open **Edit code**, replace everything with the latest `relay/worker.js`, and click **Deploy**.
+4. Copy the namespace's **ID** (from **Storage & Databases → KV**) into `id` under `[[kv_namespaces]]` in `relay/wrangler.toml`, then deploy the worker (see [Deploying the worker from GitHub](#deploying-the-worker-from-github)).
 
 **Turn it on (each device):** on the **Teams** tab, scroll to **Sync between devices**, enter the passphrase and tap **Turn on sync**. On a new device you can tap **Turn on sync** on the welcome screen instead.
 
@@ -103,11 +103,25 @@ If a team's page says the browser could not read the feed, the calendar server d
 
 1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com).
 2. Go to **Workers & Pages → Create → Create Worker**, name it `touchline-relay`, and click **Deploy**.
-3. Click **Edit code**, replace everything with the contents of [`relay/worker.js`](relay/worker.js), and click **Deploy**.
+3. Connect it to your copy of this repository so it deploys itself (see below).
 4. Copy the worker's address (like `https://touchline-relay.yourname.workers.dev`).
 5. The app uses `https://touchline-relay.tracylshan.workers.dev/?url=` by default. If you set up your own relay, open **Teams → Calendar updates → Feed relay** and enter that address followed by `/?url=`, for example `https://touchline-relay.yourname.workers.dev/?url=`.
 
 The relay only passes calendars through and refuses anything else. To let only your app use it, set `ALLOWED_ORIGIN` at the top of `worker.js` to your app's address (for example `https://yourname.github.io`). The free plan allows 100,000 requests a day, far more than this needs.
+
+### Deploying the worker from GitHub
+
+The worker deploys itself from `relay/` whenever you push to `main`, using Cloudflare Workers Builds. Set it up once:
+
+1. In the Cloudflare dashboard, open **Workers & Pages** and click `touchline-relay`.
+2. Go to **Settings → Builds** and click **Connect**.
+3. Choose **GitHub**, sign in if asked, and pick this repository.
+4. Set **Branch** to `main` and **Root directory** to `relay`. Leave **Build command** empty and **Deploy command** as `npx wrangler deploy`.
+5. Click **Connect** (or **Save**).
+
+Settings live in [`relay/wrangler.toml`](relay/wrangler.toml). Its `name` must match the worker's name, and the KV `id` must be your `touchline-data` namespace. The `SYNC_KEY` secret stays in the dashboard and isn't touched by deploys.
+
+To check a deploy, open the worker's **Deployments** tab: the newest entry should show the commit message, and **View build history** has the logs. You no longer need to paste `worker.js` into **Edit code**; edits made there are replaced by the next push.
 
 ## Files
 
@@ -117,7 +131,8 @@ The relay only passes calendars through and refuses anything else. To let only y
 | `manifest.webmanifest` | App name and icons for the home screen |
 | `sw.js` | Caches the app so it opens with weak signal |
 | `icon-*.png` | Home screen and browser icons |
-| `relay/worker.js` | Optional calendar feed relay for Cloudflare Workers |
+| `relay/worker.js` | Optional calendar feed relay and sync storage for Cloudflare Workers |
+| `relay/wrangler.toml` | Worker settings used when Cloudflare deploys it from GitHub |
 
 No build step and no dependencies. Fonts load from Google Fonts. To host it, put these files in a GitHub repository and turn on GitHub Pages (**Settings → Pages → Branch: main, / (root)**).
 

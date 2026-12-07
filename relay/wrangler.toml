@@ -1,0 +1,15 @@
+# Cloudflare deploys this worker from GitHub (Workers Builds).
+# Every push to main that changes relay/ redeploys it.
+name = "touchline-relay"          # must match the worker's name in the dashboard
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true                # keep the touchline-relay.<you>.workers.dev address
+keep_vars = true                  # don't wipe variables set in the dashboard on deploy
+
+# Sync storage. The id is the KV namespace "touchline-data"
+# (dashboard: Storage & Databases -> KV, copy its ID).
+[[kv_namespaces]]
+binding = "TOUCHLINE_KV"
+id = "PASTE_KV_NAMESPACE_ID_HERE"
+
+# SYNC_KEY is a secret, so it isn't stored here. Deploys leave it in place.
