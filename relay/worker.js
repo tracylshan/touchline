@@ -41,7 +41,7 @@ export default {
     const share = path.match(/^\/t\/([a-z0-9]{12,40})$/);
     if (share) return handleTeamPage(share[1], env || {}, new URL(request.url).origin);
     const ics = path.match(/^\/t\/([a-z0-9]{12,40})\/calendar\.ics$/);
-    if (ics) return handleTeamCalendar(ics[1], env || {});
+    if (ics) return handleTeamCalendar(ics[1], env || {}, new URL(request.url).origin);
     return handleFeed(request, cors);
   },
 };
@@ -150,24 +150,34 @@ async function sharedData(env) {
 const sharedTeam = (data, id) => data && Object.values(data.teams || {}).find(t => t && t.share && t.share.on && t.share.id === id);
 
 /* ---------- shared team calendar feed ---------- */
-async function handleTeamCalendar(id, env) {
+async function handleTeamCalendar(id, env, origin) {
   const data = await sharedData(env), team = sharedTeam(data, id);
   if (!team) return new Response("This calendar isn't available. The share link may have been turned off or replaced.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } });
   // Each season has its own feed, tied to that season's share link.
-  return new Response(teamIcs(team, [team], Date.now()), { headers: {
+  return new Response(teamIcs(team, [team], Date.now(), `${origin}/t/${id}`), { headers: {
     "Content-Type": "text/calendar; charset=utf-8",
     "Content-Disposition": `inline; filename="${String(team.name).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "team"}.ics"`,
     "Cache-Control": "public, max-age=300",
     "X-Robots-Tag": "noindex, nofollow",
   } });
 }
-function teamIcs(team, seasons, now) {
+function teamIcs(team, seasons, now, pageUrl) {
   const tz = (team.share && team.share.tz) || "America/Los_Angeles";
   const name = team.name.replace(/\s*\(example\)$/, "");
   const icsText = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
   const utc = ts => new Date(ts).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const localDate = ts => { try { return new Date(ts).toLocaleDateString("en-CA", { timeZone: tz }).replace(/-/g, ""); } catch { return utc(ts).slice(0, 8); } };
-  const fold = line => { const out = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = " " + s.slice(74); } out.push(s); return out.join("\r\n"); };
+  // Fold at 75 bytes (RFC 5545) without splitting a character or a backslash escape, which some calendar apps mishandle.
+  const enc = new TextEncoder();
+  const fold = line => {
+    const out = []; let cur = "", bytes = 0;
+    for (const tok of line.match(/\\.|[\s\S]/gu) || []) {
+      const b = enc.encode(tok).length;
+      if (bytes + b > 75) { out.push(cur); cur = " "; bytes = 1; }
+      cur += tok; bytes += b;
+    }
+    out.push(cur); return out.join("\r\n");
+  };
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Touchline Tally//Team calendar//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "X-WR-CALNAME:" + icsText(name), "X-WR-TIMEZONE:" + tz, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"];
   const all = seasons.flatMap(t => Object.values(t.games || {}).map(g => ({ t, g }))).sort((a, b) => a.g.start - b.g.start);
@@ -177,15 +187,31 @@ function teamIcs(team, seasons, now) {
     const f = fmtOf(t, g), mins = (f.periods * f.len || 60) + 15;
     const us = (g.goals || []).length, th = theirScore(g), played = isPast(g, now);
     const vs = (g.home === false ? " at " : " vs ") + (g.opp || "Opponent");
-    const score = played && !g.cancelled ? ` (${us}–${th}${us > th ? " W" : us < th ? " L" : " D"})` : "";
-    const cap = g.captain && players.has(g.captain) ? "Captain: " + players.get(g.captain).name : "";
-    const desc = [g.desc, cap].filter(Boolean).join("\n");
+    const pn = id => { const p = players.get(id); return p ? p.name : "Other player"; };
+    const live = g.clock && ["running", "paused", "break", "over"].includes(g.clock.state) && !g.final;
+    const info = [];
+    if (g.cancelled) info.push("Cancelled");
+    else if (played || live || us || th) {
+      const res = played && !live ? { W: "Win", L: "Loss", D: "Draw" }[us > th ? "W" : us < th ? "L" : "D"] : "In progress";
+      info.push(`${played && !live ? "Final" : "Score"}: ${name} ${us}–${th} ${g.opp || "Opponent"} (${res})`);
+      const pl = periodLine(t, g); if (pl) info.push("By period: " + pl);
+    }
+    if (g.desc) info.push(g.desc);
+    if (g.captain && players.has(g.captain)) info.push("Captain: " + pn(g.captain));
+    const goals = (g.goals || []).slice().sort((a, b) => a.t - b.t).map(x => (x.oppOg ? "Own goal by " + (g.opp || "opponent") : pn(x.p) + (x.pk ? " (PK)" : "")) + (x.a ? ", assist " + pn(x.a) : "") + (x.ps ? " " + minuteLabel(f, x.ps) : ""));
+    if (goals.length) info.push("", "Goals:", ...goals.map(x => "• " + x));
+    const sv = new Map(); for (const e of g.events || []) if (e.type === "save" && e.p) sv.set(e.p, (sv.get(e.p) || 0) + 1);
+    if (sv.size) info.push((goals.length ? "" : "\n") + "Saves: " + [...sv].map(([id, n]) => `${pn(id)} ${n}`).join(", "));
+    if (g.home !== undefined || g.loc) info.push("", [g.home === true ? "Home" : g.home === false ? "Away" : "", g.loc].filter(Boolean).join(" · "));
+    if (pageUrl) info.push("", "Team page: " + pageUrl);
+    const desc = info.join("\n").replace(/^\n+|\n+$/g, "").replace(/\n{3,}/g, "\n\n");
     lines.push("BEGIN:VEVENT", "UID:" + icsText(g.id + "-" + t.id + "@touchline-tally"), "DTSTAMP:" + utc(g.updated || now));
     if (g.allDay) { lines.push("DTSTART;VALUE=DATE:" + localDate(g.start), "DTEND;VALUE=DATE:" + localDate(g.start + 86400e3)); }
     else lines.push("DTSTART:" + utc(g.start), "DTEND:" + utc(g.start + mins * 60e3));
-    lines.push("SUMMARY:" + icsText(name + vs + score));
+    lines.push("SUMMARY:" + icsText(name + vs));
     if (g.loc) lines.push("LOCATION:" + icsText(g.loc));
     if (desc) lines.push("DESCRIPTION:" + icsText(desc));
+    if (pageUrl) lines.push("URL:" + pageUrl);
     if (g.cancelled) lines.push("STATUS:CANCELLED");
     lines.push("END:VEVENT");
   }
