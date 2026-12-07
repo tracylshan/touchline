@@ -170,6 +170,10 @@ abbr{text-decoration:none}
 .capbadge.static{position:static;display:inline-grid}
 .capline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .capline .row{margin-top:6px}
+.capnext{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--surface)}
+.capnext .txt{flex:1;min-width:0}
+.capnext .txt .meta{display:block}
+.capnext .btn{flex:none}
 .standings{color:var(--turf);font-weight:600;text-decoration:none}
 .standings:hover{text-decoration:underline}
 .per-line{font-variant-numeric:tabular-nums}
@@ -548,12 +552,21 @@ function captainSection(t){
   const upcoming=capGames(t).filter(g=>!isPast(g)),unplanned=upcoming.filter(g=>!g.captain).length,planned=upcoming.length-unplanned;
   const rows=t.players.slice().sort((a,b)=>c[a.id].played-c[b.id].played||(c[a.id].lastPlayed||0)-(c[b.id].lastPlayed||0)||t.players.indexOf(a)-t.players.indexOf(b));
   const anyPlayed=played.some(n=>n>0);
+  const nx=upcoming[0],nxCap=nx&&nx.captain&&player(t,nx.captain),sug=nx&&!nxCap&&suggestCaptain(t,nx);
+  const nxLabel=nx?`${fmtDay(nx.start)} ${nx.home===false?'at':'vs'} ${esc(nx.opp||nx.title||'')}`:'';
+  const head=!nx?`<p class="help">No upcoming games to plan a captain for.</p>`
+    :nxCap?`<div class="capnext"><span class="capbadge static">C</span><span class="txt"><b>${esc(nxCap.name)}</b> is captain<span class="meta">Next game · ${nxLabel}</span></span><button class="btn sm" data-act="open-game" data-team="${t.id}" data-game="${nx.id}">Change</button></div>`
+    :sug?`<div class="capnext"><span class="txt">Up next: <b>${esc(sug.name)}</b><span class="meta">Next game · ${nxLabel}</span></span><button class="btn sm primary" data-act="cap-set-next" data-game="${nx.id}" data-v="${sug.id}">Set captain</button></div>`
+    :`<p class="help">Next game, ${nxLabel}: everyone is marked not playing.</p>`;
+  const k=t.id+':caplist';
   return `<div class="section"><h2>Captains</h2>
+  ${head}
+  <details class="who" data-fold="${k}" ${(ui.folds||{})[k]?'open':''}><summary><span class="label">Rotation</span> <span class="meta" style="display:inline">${anyPlayed?`${t.players.length-played.filter(n=>n===0).length} of ${t.players.length} have captained`:'No one yet'}</span></summary><div class="section" style="padding-bottom:0">
   <p class="help">${!anyPlayed?'No one has captained yet this season.':min===0?(()=>{const not=t.players.filter(p=>!c[p.id].played).map(p=>p.name);return `${t.players.length-not.length} of ${t.players.length} have captained. Still waiting: ${esc(not.join(', '))}.`;})():ahead?`Everyone has captained ${min} time${min===1?'':'s'}. ${ahead} of ${t.players.length} ${ahead===1?'has':'have'} had turn ${min+1}.`:`Everyone has captained ${min} time${min===1?'':'s'}. Turn ${min+1} starts next.`} The next captain is whoever has had the fewest turns, then whoever went longest ago.</p>
   <div class="list">${rows.map(p=>{const r=c[p.id];return `<div class="logrow"><span class="t" style="width:auto"><b>${esc(p.num||'–')}</b></span><span class="w">${esc(p.name)}</span><span class="meta" style="display:inline">${r.played?`${r.played}× · last ${fmtDay(r.lastPlayed)}`:'Not yet'}${r.next?` · next ${fmtDay(r.next.start)}`:''}</span></div>`;}).join('')}</div>
   <div class="row">${unplanned?`<button class="btn primary" data-act="cap-plan">Plan captains for ${unplanned} upcoming game${unplanned===1?'':'s'}</button>`:''}
   ${planned?`<button class="btn ghost ${ui.armed==='cap-clear'?'armed':'danger'}" data-act="cap-clear">${ui.armed==='cap-clear'?'Tap again to clear planned captains':'Clear planned captains'}</button>`:''}</div>
-  ${ui.capNotice===t.id?'<div class="notice" role="status">Captains planned. You can change any game on its page.</div>':''}</div>`;
+  ${ui.capNotice===t.id?'<div class="notice" role="status">Captains planned. You can change any game on its page.</div>':''}</div></details></div>`;
 }
 function captainLine(t,g){
   const cap=g.captain&&player(t,g.captain),ab=new Set(g.absent||[]);
@@ -1231,6 +1244,7 @@ document.addEventListener('click',e=>{
     setCaptain(nx,was);const back=theirs&&!(g.absent||[]).includes(theirs)?theirs:null;
     setCaptain(g,back);if(!back){const s2=suggestCaptain(t,g,was);if(s2)setCaptain(g,s2.id);}
     S.teams[t.id].meta=Date.now();touch(t.id);break;}
+  case 'cap-set-next':{const ng=t.games[b.dataset.game];if(ng&&v){setCaptain(ng,v);touch(t.id);}break;}
   case 'cap-plan':planCaptains(t);ui.capNotice=t.id;touch(t.id);break;
   case 'cap-clear':if(ui.armed==='cap-clear'){for(const x of capGames(t))if(!isPast(x)&&x.captain)setCaptain(x,null);ui.armed=null;ui.capNotice=null;touch(t.id);}else arm('cap-clear');break;
   case 'absent':{const ab=new Set(g.absent||[]);ab.has(v)?ab.delete(v):ab.add(v);g.absent=[...ab];touch(t.id);break;}
