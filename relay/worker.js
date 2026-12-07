@@ -15,6 +15,8 @@
 // 3. Shared team pages:  https://<your-worker>.workers.dev/t/<share id>
 //    A read-only page for one team, for other parents. Only teams you share from the
 //    app have a page, and it shows only results, scorers, schedule and season totals.
+//    Its games are also published as a calendar feed at /t/<share id>/calendar.ics,
+//    so parents can subscribe in Apple or Google Calendar.
 
 // Optional: put your app's address here (for example "https://yourname.github.io")
 // so only your app can use this worker from a browser. Leave "*" to allow any site.
@@ -37,7 +39,9 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, "");
     if (path === "/data") return handleData(request, env || {}, cors);
     const share = path.match(/^\/t\/([a-z0-9]{12,40})$/);
-    if (share) return handleTeamPage(share[1], env || {});
+    if (share) return handleTeamPage(share[1], env || {}, new URL(request.url).origin);
+    const ics = path.match(/^\/t\/([a-z0-9]{12,40})\/calendar\.ics$/);
+    if (ics) return handleTeamCalendar(ics[1], env || {});
     return handleFeed(request, cors);
   },
 };
@@ -137,7 +141,60 @@ const PAGE_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
-async function handleTeamPage(id, env) {
+async function sharedData(env) {
+  if (!env.TOUCHLINE_KV) return null;
+  const raw = await env.TOUCHLINE_KV.get(DATA_KEY);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+const sharedTeam = (data, id) => data && Object.values(data.teams || {}).find(t => t && t.share && t.share.on && t.share.id === id);
+
+/* ---------- shared team calendar feed ---------- */
+async function handleTeamCalendar(id, env) {
+  const data = await sharedData(env), team = sharedTeam(data, id);
+  if (!team) return new Response("This calendar isn't available. The share link may have been turned off or replaced.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } });
+  // Each season has its own feed, tied to that season's share link.
+  return new Response(teamIcs(team, [team], Date.now()), { headers: {
+    "Content-Type": "text/calendar; charset=utf-8",
+    "Content-Disposition": `inline; filename="${String(team.name).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "team"}.ics"`,
+    "Cache-Control": "public, max-age=300",
+    "X-Robots-Tag": "noindex, nofollow",
+  } });
+}
+function teamIcs(team, seasons, now) {
+  const tz = (team.share && team.share.tz) || "America/Los_Angeles";
+  const name = team.name.replace(/\s*\(example\)$/, "");
+  const icsText = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  const utc = ts => new Date(ts).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const localDate = ts => { try { return new Date(ts).toLocaleDateString("en-CA", { timeZone: tz }).replace(/-/g, ""); } catch { return utc(ts).slice(0, 8); } };
+  const fold = line => { const out = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = " " + s.slice(74); } out.push(s); return out.join("\r\n"); };
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Touchline Tally//Team calendar//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "X-WR-CALNAME:" + icsText(name), "X-WR-TIMEZONE:" + tz, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"];
+  const all = seasons.flatMap(t => Object.values(t.games || {}).map(g => ({ t, g }))).sort((a, b) => a.g.start - b.g.start);
+  for (const { t, g } of all) {
+    if (!g || !g.start) continue;
+    const players = new Map((t.players || []).map(p => [p.id, p]));
+    const f = fmtOf(t, g), mins = (f.periods * f.len || 60) + 15;
+    const us = (g.goals || []).length, th = theirScore(g), played = isPast(g, now);
+    const vs = (g.home === false ? " at " : " vs ") + (g.opp || "Opponent");
+    const score = played && !g.cancelled ? ` (${us}–${th}${us > th ? " W" : us < th ? " L" : " D"})` : "";
+    const cap = g.captain && players.has(g.captain) ? "Captain: " + players.get(g.captain).name : "";
+    const desc = [g.desc, cap].filter(Boolean).join("\n");
+    lines.push("BEGIN:VEVENT", "UID:" + icsText(g.id + "-" + t.id + "@touchline-tally"), "DTSTAMP:" + utc(g.updated || now));
+    if (g.allDay) { lines.push("DTSTART;VALUE=DATE:" + localDate(g.start), "DTEND;VALUE=DATE:" + localDate(g.start + 86400e3)); }
+    else lines.push("DTSTART:" + utc(g.start), "DTEND:" + utc(g.start + mins * 60e3));
+    lines.push("SUMMARY:" + icsText(name + vs + score));
+    if (g.loc) lines.push("LOCATION:" + icsText(g.loc));
+    if (desc) lines.push("DESCRIPTION:" + icsText(desc));
+    if (g.cancelled) lines.push("STATUS:CANCELLED");
+    lines.push("END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.map(fold).join("\r\n") + "\r\n";
+}
+const calLinks = url => { const w = String(url).replace(/^https?:\/\//i, "webcal://"); return { apple: w, google: "https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(w) }; };
+
+async function handleTeamPage(id, env, origin) {
   const notFound = () => new Response(pageShell("Team not found", `<main class="wrap"><h1>This team page isn't available</h1><p class="muted">The link may have been turned off or replaced. Ask the parent who sent it for a new one.</p></main>`, ""), { status: 404, headers: PAGE_HEADERS });
   if (!env.TOUCHLINE_KV) return notFound();
   const raw = await env.TOUCHLINE_KV.get(DATA_KEY);
@@ -148,7 +205,7 @@ async function handleTeamPage(id, env) {
   const lin = t => t.lineage || t.id; // seasons made with "Start new season" share a lineage
   const seasons = Object.values(data.teams || {}).filter(t => t && t.id !== team.id && lin(t) === lin(team) && t.share && t.share.on && t.share.id)
     .sort((a, b) => (b.created || 0) - (a.created || 0)).map(t => ({ name: t.name.replace(/\s*\(example\)$/, ""), id: t.share.id, earlier: (t.created || 0) < (team.created || 0) }));
-  const { html, live } = renderTeam(team, Date.now(), seasons);
+  const { html, live } = renderTeam(team, Date.now(), seasons, calLinks(`${origin}/t/${id}/calendar.ics`));
   return new Response(pageShell(team.name.replace(/\s*\(example\)$/, ""), html, live ? '<meta http-equiv="refresh" content="30">' : ""), { headers: PAGE_HEADERS });
 }
 
@@ -183,7 +240,7 @@ function standingsHtml(t) {
   const text = x => !x.label ? "Official standings" : /standing|rank|table/i.test(x.label) ? x.label : x.label + " standings";
   return `<div class="links">${ok.map(x => `<a class="standings" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(text(x))} ↗</a>`).join("")}</div>`;
 }
-function renderTeam(t, now, seasons = []) {
+function renderTeam(t, now, seasons = [], cal = null) {
   const tz = (t.share && t.share.tz) || "America/Los_Angeles";
   const d = (ts, o) => { try { return new Date(ts).toLocaleString("en-US", { timeZone: tz, ...o }); } catch { return new Date(ts).toUTCString(); } };
   const day = ts => d(ts, { weekday: "short", month: "short", day: "numeric" });
@@ -241,7 +298,7 @@ function renderTeam(t, now, seasons = []) {
 
   const html = `<main class="wrap">
     <header class="hero" style="--team:${safeColor(t.color)}"><div class="eyebrow">Team page</div><h1>${esc(t.name.replace(/\s*\(example\)$/, ""))}</h1>
-    <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${standingsHtml(t)}${seasons.length ? `<div class="links"><span class="muted">${seasons.every(s => s.earlier) ? "Previous seasons" : seasons.every(s => !s.earlier) ? "Later seasons" : "Other seasons"}:</span>${seasons.map(s => `<a class="standings" href="/t/${encodeURIComponent(s.id)}">${esc(s.name)}</a>`).join("")}</div>` : ""}</header>
+    <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${cal ? `<div class="links"><span class="muted">Add the schedule to your calendar:</span><a class="standings" href="${esc(cal.apple)}">Apple Calendar</a><a class="standings" href="${esc(cal.google)}" target="_blank" rel="noopener noreferrer">Google Calendar ↗</a></div>` : ""}${standingsHtml(t)}${seasons.length ? `<div class="links"><span class="muted">${seasons.every(s => s.earlier) ? "Previous seasons" : seasons.every(s => !s.earlier) ? "Later seasons" : "Other seasons"}:</span>${seasons.map(s => `<a class="standings" href="/t/${encodeURIComponent(s.id)}">${esc(s.name)}</a>`).join("")}</div>` : ""}</header>
     <section><h2>Results</h2>${results || `<p class="muted">No games played yet.</p>`}</section>
     <section><h2>Upcoming</h2>${sched ? `<ul class="sched">${sched}</ul>` : `<p class="muted">No upcoming games.</p>`}</section>
     <section><h2>Season stats</h2>${table}<p class="muted small">GP games played · G goals · A assists · Sh shots · SOG shots on goal (goals count as both)</p></section>

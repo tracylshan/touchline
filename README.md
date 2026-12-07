@@ -86,7 +86,8 @@ Each game has one captain, shown with a **C** on their player button.
 With sync on, open a team on the Teams tab and tap **Create share link** under **Share with other parents**. Send the link (`https://<your-worker>.workers.dev/t/…`) to other parents. They don't need the app or the passphrase.
 
 - **The page shows:** the team's record, results with scorers, assists, minutes and score by period, upcoming games, and season totals (games played, goals, assists, shots, shots on goal, saves). During a game it shows the live score and refreshes every 30 seconds.
-- **It never shows:** calendar links, attendance, cards, or your other teams.
+- **Calendar feed:** the page offers **Apple Calendar** and **Google Calendar** links to subscribe to the team's games (`/t/…/calendar.ics`), built from the synced games, including ones you added by hand. Each season has its own feed, so after **Start new season**, create a share link for the new team and send parents its calendar link. Apple Calendar checks for changes about hourly; Google Calendar can take up to a day.
+- **It never shows:** your source calendar links (such as TeamSnap), attendance, cards, or your other teams.
 - **Updates:** the page updates a few seconds after each change syncs. It's served by your worker from the synced data, so update the worker code (`relay/worker.js`) to get this feature.
 - **Control:** search engines are told not to list it. **New link** replaces the link (the old one stops working), and **Turn off** removes the page.
 - A new season starts without a share link. Create one for the new team when you're ready.

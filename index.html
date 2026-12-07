@@ -144,6 +144,7 @@ details.fold>summary .meta{flex:0 1 auto;min-width:0}
 .fold-head{margin-top:18px;padding-bottom:2px}
 .team-title{display:flex;align-items:center;gap:10px}
 .seasons{align-items:center;gap:6px 8px}
+.subcal{align-items:center;gap:4px 6px}
 .seasons .chip{font-size:13px}
 @media (prefers-reduced-motion:reduce){details.fold>summary h2::before{transition:none}}
 abbr{text-decoration:none}
@@ -587,6 +588,7 @@ const standingsAll=t=>Array.isArray(t.standingsLinks)?t.standingsLinks:t.standin
 const standingsList=t=>standingsAll(t).filter(x=>okUrl(x.url));
 const standingsText=x=>{const l=String(x.label||'').trim();return !l?'Standings':/standing|rank|table/i.test(l)?l:l+' standings';};
 function standingsEdit(t){const a=standingsAll(t).map(x=>({...x}));t.standingsLinks=a;delete t.standings;return a;}
+const calLinks=url=>{const w=String(url||'').trim().replace(/^(https?|webcal):\/\//i,'webcal://');return{apple:w,google:'https://calendar.google.com/calendar/render?cid='+encodeURIComponent(w)};};
 const fixUrl=u=>{u=String(u||'').trim();return u&&!/^https?:\/\//i.test(u)?'https://'+u.replace(/^\/+/,''):u;};
 const fmtOf=(t,g)=>(g&&g.format)||t.format||guessFormat(t.name);
 const fmtText=f=>`${f.periods} × ${f.len} min ${f.periods===4?'quarters':f.periods===2?'halves':'periods'}`;
@@ -698,7 +700,7 @@ function viewTeam(){
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
   <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2>
   ${(()=>{const su=standingsList(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su.length&&!sh)return '';
-    return `<div class="row quick">${su.map(x=>`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}
+    return `<div class="row quick">${su.map(x=>`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>${sh?(()=>{const c=calLinks(sh+'/calendar.ics');return `<div class="row quick subcal"><span class="label">Add games to calendar</span><a class="btn sm" href="${esc(c.apple)}">Apple</a><a class="btn sm" href="${esc(c.google)}" target="_blank" rel="noopener">Google ↗</a></div>`;})():''}`;})()}
   ${(()=>{const os=teamsArr(true).filter(o=>o.id!==t.id&&lineageOf(o)===lineageOf(t)).sort((a,b)=>(b.created||0)-(a.created||0));if(!os.length)return '';
     const prev=os.every(o=>(o.created||0)<(t.created||0)),later=os.every(o=>(o.created||0)>(t.created||0));
     return `<div class="row seasons"><span class="label">${prev?'Previous seasons':later?'Later seasons':'Other seasons'}</span>${os.map(o=>`<button class="chip" data-act="open-team" data-team="${o.id}"><span class="dot" style="background:${o.color}"></span>${esc(o.name)}</button>`).join('')}</div>`;})()}</div>
@@ -761,7 +763,7 @@ function newShareId(){const a=new Uint8Array(12);crypto.getRandomValues(a);retur
 function shareSection(t){
   let html='';
   if(!syncOn())return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers, the schedule and season totals, and updates as you sync. Sharing needs sync between devices to be on first.</p><div class="row"><button class="btn" data-act="goto-sync">Set up sync</button></div>`;
-  if(!(t.share&&t.share.on))return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers with minutes, the schedule and season totals (games, goals, assists, saves), and shows the live score during games. It doesn't show attendance, cards or calendar links.</p><div class="row"><button class="btn primary" data-act="share-on">Create share link</button></div>`;
+  if(!(t.share&&t.share.on))return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers with minutes, the schedule and season totals (games, goals, assists, saves), and shows the live score during games. It also offers a calendar feed of the games that parents can add to Apple or Google Calendar. It doesn't show attendance, cards or your own calendar links.</p><div class="row"><button class="btn primary" data-act="share-on">Create share link</button></div>`;
   const link=shareLink(t);
   return html+`<p class="help">Anyone with this link can see this team's page. Search engines are told not to list it. ${S.sync.err?'<b>Sync has a problem, so the page may be out of date.</b>':'It updates a few seconds after each change syncs.'}</p>
   <div class="sharebox"><input type="text" id="shareLink" readonly value="${esc(link)}" aria-label="Share link"></div>
@@ -784,6 +786,7 @@ function feedRow(t,f){
   const pasting=ui.paste===f.id;
   return `<div class="feed"><div class="row" style="justify-content:space-between"><b>${esc(f.label)}</b><span class="meta">${f.last?'Imported '+fmtDay(f.last):'Not imported yet'}</span></div>
   ${f.url?`<div class="u">${esc(f.url)}</div>`:''}
+  ${/^(https?|webcal):\/\/\S+$/i.test(String(f.url||'').trim())?(()=>{const c=calLinks(f.url);return `<div class="row subcal"><span class="meta">Subscribe in your calendar:</span><a class="btn sm ghost" href="${esc(c.apple)}">Apple</a><a class="btn sm ghost" href="${esc(c.google)}" target="_blank" rel="noopener">Google ↗</a></div>`;})():''}
   ${f.auto?(f.auto.err?`<div class="notice err">${esc(f.auto.err)}${f.auto.ok?' Last automatic update: '+fmtDay(f.auto.ok)+' '+fmtTime(f.auto.ok)+'.':''}</div>`:`<div class="meta">Updated automatically ${fmtDay(f.auto.ok)}, ${fmtTime(f.auto.ok)}: ${esc(f.auto.msg)}</div>`):''}
   <div class="row">${href?`<a class="btn sm" href="${esc(href)}" target="_blank" rel="noopener">Open feed ↗</a>`:''}
   ${f.sample?`<button class="btn sm primary" data-act="import-sample" data-v="${f.id}">Import example calendar</button>`:''}
