@@ -132,6 +132,17 @@ tr.sub td{background:var(--bg);font-size:13px;padding-block:6px}
 .oppog{background:none;border:1px solid color-mix(in srgb,var(--bg) 30%,transparent);color:var(--bg);border-radius:9px;font-size:12px;font-weight:600;padding:7px 10px;opacity:.85}
 details.who{border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--surface)}
 details.who summary{cursor:pointer}
+details.fold{border-top:1px solid var(--line);padding-block:12px}
+.fold-body{padding-bottom:4px}
+details.fold>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;min-height:32px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h2{font-size:17px;display:flex;align-items:center;gap:8px}
+details.fold>summary h2::before{content:'›';display:inline-block;width:12px;color:var(--muted);transition:transform .15s}
+details.fold[open]>summary h2::before{transform:rotate(90deg)}
+details.fold>summary .meta{flex:0 1 auto;min-width:0}
+.fold-head{margin-top:18px;padding-bottom:2px}
+.team-title{display:flex;align-items:center;gap:10px}
+@media (prefers-reduced-motion:reduce){details.fold>summary h2::before{transition:none}}
 abbr{text-decoration:none}
 .assist{border:1px solid var(--flag);background:var(--flag-soft);border-radius:14px;padding:12px;display:grid;gap:8px}
 .flash{animation:flash .6s ease-out}
@@ -312,7 +323,7 @@ function importICS(teamId,feedId,text,quiet){
   const f=(t.feeds||[]).find(f=>f.id===feedId);if(f)f.last=Date.now();
   const kept=added+updated;
   if(quiet){t.updated=Date.now();saveLocal();return {added,updated,skipped};}
-  ui.notice={teamId,err:!kept,text:kept?`Imported into ${t.name}: ${added} new, ${updated} updated`+(skipped?`, ${skipped} skipped by your filters`:'')+`. ${upcoming} upcoming, ${kept-upcoming} already played. They are listed under Games below.`
+  ui.notice={teamId,err:!kept,text:kept?`Imported into ${t.name}: ${added} new, ${updated} updated`+(skipped?`, ${skipped} skipped by your filters`:'')+`. ${upcoming} upcoming, ${kept-upcoming} already played. They are listed under Games above.`
     :`Found ${evs.length} events but your filters skipped all of them. Clear the "Skip" or "Only" box below and import again.`};
   ui.paste=null;touch(teamId);render();
 }
@@ -651,13 +662,28 @@ function viewTeams(){
   <p class="help" style="text-align:center;padding-bottom:8px">Touchline Tally · version ${APP_VERSION}</p>`;
   return html;
 }
+function fold(t,key,title,sum,body,force){ // collapsible team-page section; open state is kept per team
+  const k=t.id+':'+key,open=force||(ui.folds||{})[k];
+  return `<details class="fold" id="fold-${key}" data-fold="${k}" ${open?'open':''}><summary><h2>${title}</h2><span class="meta">${sum}</span></summary><div class="section fold-body">${body}</div></details>`;
+}
 function viewTeam(){
   const t=S.teams[ui.teamId];if(!t){ui.view='teams';return viewTeams();}
   const n=ui.notice&&ui.notice.teamId===t.id?`<div class="notice ${ui.notice.err?'err':''}" role="status">${esc(ui.notice.text)}</div>`:'';
   const gs=Object.values(t.games||{}).sort((a,b)=>a.start-b.start);
+  const up=gs.filter(g=>!isPast(g)),past=gs.filter(isPast).reverse();
+  const fmt=fmtOf(t),feeds=t.feeds||[],feedErr=feeds.filter(f=>f.auto&&f.auto.err).length;
+  const plural=(k,w)=>`${k} ${w}${k===1?'':'s'}`;
+  const shareSum=!canRefresh?'':!syncOn()?'Needs sync':t.share&&t.share.on?'Link on':'Off';
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
-  <label class="field"><span class="label">Team name</span><input type="text" id="teamName" data-field="team-name" value="${esc(t.name)}"></label>
-  <div class="swatches" role="group" aria-label="Team color">${COLORS.map(c=>`<button data-act="color" data-v="${c}" style="background:${c}" aria-pressed="${t.color===c}" aria-label="Color ${c}"></button>`).join('')}</div></div>
+  <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2></div>
+
+  <div class="section"><h2>Games</h2>
+  ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
+  ${past.length?`<details class="who" id="fold-played" data-fold="${t.id}:played" ${(ui.folds||{})[t.id+':played']?'open':''}><summary><span class="label">Played</span> <span class="meta" style="display:inline">${past.length}</span></summary>
+    <div class="list" style="margin-top:10px">${past.map(g=>gameRow(t,g)).join('')}</div></details>`:''}
+  <form class="row" data-form="add-game" style="align-items:end"><label class="field"><span class="label">Date</span><input type="date" id="gDate" name="date" required value="${isoDate(Date.now())}"></label>
+  <label class="field" style="flex:0 1 120px"><span class="label">Time</span><input type="time" id="gTime" name="time" value="09:00"></label>
+  <label class="field"><span class="label">Opponent</span><input type="text" id="gOpp" name="opp" required></label><button class="btn primary">Add game</button></form></div>
 
   <div class="section"><h2>Players</h2>
   ${t.players.length?`<div class="list">${t.players.map(p=>ui.editPlayer===p.id?`<form class="logrow" data-form="edit-player" data-v="${p.id}" style="flex-wrap:wrap">
@@ -673,51 +699,47 @@ function viewTeam(){
   <p class="help">CSV with a Name (or First and Last) column and a Number or Jersey column. Spreadsheet exports and rows copied from a team app work. Matching names update their number.</p></div>
 
   ${captainSection(t)}
-  ${canRefresh?shareSection(t):''}
-  <div class="section"><h2>Official standings</h2>
-  <label class="field"><span class="label">Standings or rankings link (optional)</span><input type="url" id="tStand" data-field="team-standings" value="${esc(t.standings||'')}" placeholder="https://… league standings page"></label>
-  ${standingsUrl(t)?`<div class="row"><a class="btn sm" href="${esc(standingsUrl(t))}" target="_blank" rel="noopener">Open standings ↗</a></div>`:''}
-  <p class="help">Paste the league's standings page for this team's division. A link to it shows on the Stats tab and the parents' page.</p></div>
-  <div class="section"><h2>Game format</h2>
-  ${(()=>{const f=fmtOf(t);const is=(p,l)=>f.periods===p&&f.len===l;return `<div class="chips" style="flex-wrap:wrap"><button class="chip" data-act="fmt-preset" data-v="4x12" aria-pressed="${is(4,12)}">4 × 12 min quarters</button><button class="chip" data-act="fmt-preset" data-v="2x25" aria-pressed="${is(2,25)}">2 × 25 min halves</button><button class="chip" data-act="fmt-preset" data-v="2x30" aria-pressed="${is(2,30)}">2 × 30 min halves</button></div>
-  <div class="row" style="align-items:end"><label class="field" style="flex:0 1 150px"><span class="label">Periods</span><select id="tPer" data-field="team-periods"><option value="4" ${f.periods===4?'selected':''}>4 quarters</option><option value="2" ${f.periods===2?'selected':''}>2 halves</option></select></label>
-  <label class="field" style="flex:0 1 110px"><span class="label">Minutes each</span><input type="number" id="tLen" data-field="team-len" min="1" max="60" value="${f.len}"></label></div>
-  <p class="help">Used by the game timer. You can change it for a single game on that game's page.</p>`;})()}</div>
 
-  <div class="section"><h2>Game calendars</h2>
+  <h3 class="fold-head label">Team settings</h3>
+  ${fold(t,'name','Name and color',`<span class="dot" style="background:${t.color}"></span>${esc(t.name)}`,`
+  <label class="field"><span class="label">Team name</span><input type="text" id="teamName" data-field="team-name" value="${esc(t.name)}"></label>
+  <div class="swatches" role="group" aria-label="Team color">${COLORS.map(c=>`<button data-act="color" data-v="${c}" style="background:${c}" aria-pressed="${t.color===c}" aria-label="Color ${c}"></button>`).join('')}</div>`)}
+  ${fold(t,'cal','Game calendars',feeds.length?plural(feeds.length,'calendar')+(feedErr?` · <b>${feedErr} could not update</b>`:''):'None yet',`
   <p class="help">Add each calendar link your league or team app gives you (TeamSnap, SportsEngine, GameChanger, Google Calendar and others offer an .ics or webcal link). Open the link to download the file, then import it here. Re-import any time: times and fields update, and the goals you tallied stay.</p>
   ${n}
-  ${(t.feeds||[]).length?`<div class="list">${t.feeds.map(f=>feedRow(t,f)).join('')}</div>`:''}
+  ${feeds.length?`<div class="list">${feeds.map(f=>feedRow(t,f)).join('')}</div>`:''}
   <form class="row" data-form="add-feed" style="align-items:end"><label class="field"><span class="label">Calendar name</span><input type="text" id="fLabel" name="label" placeholder="Fall league" required></label>
   <label class="field" style="flex:2 1 220px"><span class="label">Feed link (optional)</span><input type="url" id="fUrl" name="url" placeholder="webcal://…  or  https://….ics"></label><button class="btn primary">Add calendar</button></form>
   <div class="row"><label class="field"><span class="label">Skip events containing</span><input type="text" id="tSkip" data-field="team-skip" value="${esc(t.skip||'')}" placeholder="practice, training"></label>
   <label class="field"><span class="label">Only events containing</span><input type="text" id="tOnly" data-field="team-only" value="${esc(t.only||'')}" placeholder="leave blank for all"></label></div>
-  <p class="help">Separate words with commas. Filters apply on the next import.</p></div>
-
-  <div class="section"><h2>Games</h2>
-  <form class="row" data-form="add-game" style="align-items:end"><label class="field"><span class="label">Date</span><input type="date" id="gDate" name="date" required value="${isoDate(Date.now())}"></label>
-  <label class="field" style="flex:0 1 120px"><span class="label">Time</span><input type="time" id="gTime" name="time" value="09:00"></label>
-  <label class="field"><span class="label">Opponent</span><input type="text" id="gOpp" name="opp" required></label><button class="btn primary">Add game</button></form>
-  ${gs.length?`<div class="list">${gs.map(g=>gameRow(t,g)).join('')}</div>`:''}</div>
-
-  ${t.archived?`<div class="section"><div class="notice">This team is archived. It's hidden from Games and calendar updates, and its stats stay in Stats (Show archived) and Career.</div><div class="row"><button class="btn primary" data-act="unarchive">Restore team</button></div></div>`:`
-  <div class="section"><h2>New season</h2>
+  <p class="help">Separate words with commas. Filters apply on the next import.</p>`,!!n||!!feedErr||!!ui.paste)}
+  ${fold(t,'fmt','Game format',esc(fmtText(fmt)),(()=>{const f=fmt;const is=(p,l)=>f.periods===p&&f.len===l;return `<div class="chips" style="flex-wrap:wrap"><button class="chip" data-act="fmt-preset" data-v="4x12" aria-pressed="${is(4,12)}">4 × 12 min quarters</button><button class="chip" data-act="fmt-preset" data-v="2x25" aria-pressed="${is(2,25)}">2 × 25 min halves</button><button class="chip" data-act="fmt-preset" data-v="2x30" aria-pressed="${is(2,30)}">2 × 30 min halves</button></div>
+  <div class="row" style="align-items:end"><label class="field" style="flex:0 1 150px"><span class="label">Periods</span><select id="tPer" data-field="team-periods"><option value="4" ${f.periods===4?'selected':''}>4 quarters</option><option value="2" ${f.periods===2?'selected':''}>2 halves</option></select></label>
+  <label class="field" style="flex:0 1 110px"><span class="label">Minutes each</span><input type="number" id="tLen" data-field="team-len" min="1" max="60" value="${f.len}"></label></div>
+  <p class="help">Used by the game timer. You can change it for a single game on that game's page.</p>`;})())}
+  ${fold(t,'stand','Official standings',standingsUrl(t)?'Linked':'Not set',`
+  <label class="field"><span class="label">Standings or rankings link (optional)</span><input type="url" id="tStand" data-field="team-standings" value="${esc(t.standings||'')}" placeholder="https://… league standings page"></label>
+  ${standingsUrl(t)?`<div class="row"><a class="btn sm" href="${esc(standingsUrl(t))}" target="_blank" rel="noopener">Open standings ↗</a></div>`:''}
+  <p class="help">Paste the league's standings page for this team's division. A link to it shows on the Stats tab and the parents' page.</p>`)}
+  ${canRefresh?fold(t,'share','Share with other parents',shareSum,shareSection(t),/^share-/.test(ui.armed||'')):''}
+  ${t.archived?`<div class="section"><div class="notice">This team is archived. It's hidden from Games and calendar updates, and its stats stay in Stats (Show archived) and Career.</div><div class="row"><button class="btn primary" data-act="unarchive">Restore team</button></div></div>`:
+  fold(t,'season','New season','Archive or start next season',`
   ${ui.newSeason?newSeasonForm(t):`<p class="help">Copies this team's players and settings into a new team for the next season and archives this one. All stats stay, and career totals combine both.</p>
-  <div class="row"><button class="btn primary" data-act="new-season">Start new season</button><button class="btn" data-act="archive">Archive without a new season</button></div>`}</div>`}
-  <div class="section"><button class="btn ${ui.armed==='team'?'armed':'danger'}" data-act="del-team">${ui.armed==='team'?'Tap again to delete this team and its games':'Delete team'}</button></div>`;
+  <div class="row"><button class="btn primary" data-act="new-season">Start new season</button><button class="btn" data-act="archive">Archive without a new season</button></div>`}`,!!ui.newSeason)}
+  ${fold(t,'del','Delete team','',`<p class="help">Deletes this team and all its games and stats on every synced device. To keep the stats, use New season or Archive instead.</p><div class="row"><button class="btn ${ui.armed==='team'?'armed':'danger'}" data-act="del-team">${ui.armed==='team'?'Tap again to delete this team and its games':'Delete team'}</button></div>`,ui.armed==='team')}`;
 }
 function shareLink(t){try{return new URL(S.sync.url).origin+'/t/'+t.share.id;}catch(e){return '';}}
 function newShareId(){const a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,b=>(b%36).toString(36)).join('')+Date.now().toString(36).slice(-4);}
 function shareSection(t){
-  let html=`<div class="section"><h2>Share with other parents</h2>`;
-  if(!syncOn())return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers, the schedule and season totals, and updates as you sync. Sharing needs sync between devices to be on first.</p><div class="row"><button class="btn" data-act="goto-sync">Set up sync</button></div></div>`;
-  if(!(t.share&&t.share.on))return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers with minutes, the schedule and season totals (games, goals, assists, saves), and shows the live score during games. It doesn't show attendance, cards or calendar links.</p><div class="row"><button class="btn primary" data-act="share-on">Create share link</button></div></div>`;
+  let html='';
+  if(!syncOn())return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers, the schedule and season totals, and updates as you sync. Sharing needs sync between devices to be on first.</p><div class="row"><button class="btn" data-act="goto-sync">Set up sync</button></div>`;
+  if(!(t.share&&t.share.on))return html+`<p class="help">Make a read-only web page for this team that other parents can open from a link, with no app or passphrase. It shows results, scorers with minutes, the schedule and season totals (games, goals, assists, saves), and shows the live score during games. It doesn't show attendance, cards or calendar links.</p><div class="row"><button class="btn primary" data-act="share-on">Create share link</button></div>`;
   const link=shareLink(t);
   return html+`<p class="help">Anyone with this link can see this team's page. Search engines are told not to list it. ${S.sync.err?'<b>Sync has a problem, so the page may be out of date.</b>':'It updates a few seconds after each change syncs.'}</p>
   <div class="sharebox"><input type="text" id="shareLink" readonly value="${esc(link)}" aria-label="Share link"></div>
   <div class="row"><button class="btn primary" data-act="share-copy">${navigator.share&&!window.claude?'Share link':'Copy link'}</button><a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Open page ↗</a>
   <button class="btn ghost ${ui.armed==='share-new'?'armed':''}" data-act="share-new">${ui.armed==='share-new'?'Tap again: old link stops working':'New link'}</button>
-  <button class="btn ghost ${ui.armed==='share-off'?'armed':'danger'}" data-act="share-off">${ui.armed==='share-off'?'Tap again to turn off':'Turn off'}</button></div></div>`;
+  <button class="btn ghost ${ui.armed==='share-off'?'armed':'danger'}" data-act="share-off">${ui.armed==='share-off'?'Tap again to turn off':'Turn off'}</button></div>`;
 }
 function newSeasonForm(t){
   return `<form class="assist" data-form="new-season" style="gap:12px">
@@ -1126,7 +1148,7 @@ fileJson.addEventListener('change',async()=>{const f=fileJson.files[0];fileJson.
   }catch(e){ui.modal={title:'Could not restore',msg:'That file is not a Touchline Tally backup. Choose a .json file made with "Download backup".',text:null};}
   render();});
 function present(g,pid){if(pid&&g.absent&&g.absent.includes(pid))g.absent=g.absent.filter(x=>x!==pid);}
-document.addEventListener('toggle',e=>{if(e.target.id==='who')ui.whoOpen=e.target.open;if(e.target.id==='archList')ui.archOpen=e.target.open;},true);
+document.addEventListener('toggle',e=>{const fk=e.target.dataset&&e.target.dataset.fold;if(fk)(ui.folds=ui.folds||{})[fk]=e.target.open;if(e.target.id==='who')ui.whoOpen=e.target.open;if(e.target.id==='archList')ui.archOpen=e.target.open;},true);
 function doBackup(){
   return offerFile(`touchline-backup-${isoDate(Date.now())}.json`,JSON.stringify({app:'touchline-tally',version:1,saved:new Date().toISOString(),relay:relayUrl(),teams:S.teams},null,1),'Backup')
     .then(ok=>{if(ok){S.lastBackup=Date.now();saveLocal();if(ui.afterFinal)ui.afterFinal='done';}render();return ok;});
