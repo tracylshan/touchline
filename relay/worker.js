@@ -74,6 +74,7 @@ async function handleData(request, env, cors) {
       if (!o || typeof o !== "object" || typeof o.teams !== "object") throw new Error();
     } catch { return json({ error: "bad_data", message: "That isn't Touchline Tally data." }, 400); }
     await env.TOUCHLINE_KV.put(DATA_KEY, body);
+    try { await saveShareCopies(env, JSON.parse(body)); } catch (e) { /* pages fall back to the full data */ }
     const snap = "snapshot-" + new Date().toISOString().slice(0, 10);
     if (!(await env.TOUCHLINE_KV.get(snap))) {
       await env.TOUCHLINE_KV.put(snap, body, { expirationTtl: SNAPSHOT_DAYS * 86400 });
@@ -165,17 +166,50 @@ const PAGE_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
+// Shared pages read a small per-team copy ("share:<id>") written at each sync, so a page view
+// doesn't load every season of every team. Only copies whose content changed are rewritten,
+// and copies for links that were turned off or replaced are deleted.
+const SHARE_INDEX = "share-index";
+function shareBundles(data) {
+  const teams = Object.values(data.teams || {}).filter(Boolean), lin = t => t.lineage || t.id, out = {};
+  for (const team of teams) {
+    if (!(team.share && team.share.on && team.share.id)) continue;
+    const seasons = teams.filter(t => t.id !== team.id && lin(t) === lin(team) && t.share && t.share.on && t.share.id)
+      .sort((a, b) => (b.created || 0) - (a.created || 0)).map(t => ({ name: t.name.replace(/\s*\(example\)$/, ""), id: t.share.id, earlier: (t.created || 0) < (team.created || 0) }));
+    out[team.share.id] = { team, seasons };
+  }
+  return out;
+}
+async function sha(text) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function saveShareCopies(env, data) {
+  const kv = env.TOUCHLINE_KV, bundles = shareBundles(data);
+  let old = {}; try { old = JSON.parse((await kv.get(SHARE_INDEX)) || "{}") || {}; } catch {}
+  const index = {};
+  for (const [id, b] of Object.entries(bundles)) {
+    const text = JSON.stringify(b), h = await sha(text); index[id] = h;
+    if (old[id] !== h) await kv.put("share:" + id, text);
+  }
+  for (const id of Object.keys(old)) if (!index[id]) await kv.delete("share:" + id);
+  if (JSON.stringify(old) !== JSON.stringify(index)) await kv.put(SHARE_INDEX, JSON.stringify(index));
+}
+async function loadShare(env, id) {
+  if (!env.TOUCHLINE_KV) return null;
+  const copy = await env.TOUCHLINE_KV.get("share:" + id);
+  if (copy) { try { const b = JSON.parse(copy); if (b && b.team && b.team.share && b.team.share.on) return b; } catch {} }
+  // No copy yet (for example before the first sync after this update): read the full data.
+  const data = await sharedData(env);
+  return data ? shareBundles(data)[id] || null : null;
+}
 async function sharedData(env) {
   if (!env.TOUCHLINE_KV) return null;
   const raw = await env.TOUCHLINE_KV.get(DATA_KEY);
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { return null; }
 }
-const sharedTeam = (data, id) => data && Object.values(data.teams || {}).find(t => t && t.share && t.share.on && t.share.id === id);
 
 /* ---------- shared team calendar feed ---------- */
 async function handleTeamCalendar(id, env, origin) {
-  const data = await sharedData(env), team = sharedTeam(data, id);
+  const b = await loadShare(env, id), team = b && b.team;
   if (!team) return new Response("This calendar isn't available. The share link may have been turned off or replaced.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } });
   // Each season has its own feed, tied to that season's share link.
   return new Response(teamIcs(team, [team], Date.now(), `${origin}/t/${id}`), { headers: {
@@ -246,15 +280,9 @@ const calLinks = url => { const w = String(url).replace(/^https?:\/\//i, "webcal
 
 async function handleTeamPage(id, env, origin) {
   const notFound = () => new Response(pageShell("Team not found", `<main class="wrap"><h1>This team page isn't available</h1><p class="muted">The link may have been turned off or replaced. Ask the parent who sent it for a new one.</p></main>`, ""), { status: 404, headers: PAGE_HEADERS });
-  if (!env.TOUCHLINE_KV) return notFound();
-  const raw = await env.TOUCHLINE_KV.get(DATA_KEY);
-  if (!raw) return notFound();
-  let data; try { data = JSON.parse(raw); } catch { return notFound(); }
-  const team = Object.values(data.teams || {}).find(t => t && t.share && t.share.on && t.share.id === id);
-  if (!team) return notFound();
-  const lin = t => t.lineage || t.id; // seasons made with "Start new season" share a lineage
-  const seasons = Object.values(data.teams || {}).filter(t => t && t.id !== team.id && lin(t) === lin(team) && t.share && t.share.on && t.share.id)
-    .sort((a, b) => (b.created || 0) - (a.created || 0)).map(t => ({ name: t.name.replace(/\s*\(example\)$/, ""), id: t.share.id, earlier: (t.created || 0) < (team.created || 0) }));
+  const b = await loadShare(env, id);
+  if (!b) return notFound();
+  const team = b.team, seasons = b.seasons || [];
   const { html, live } = renderTeam(team, Date.now(), seasons, calLinks(`${origin}/t/${id}/calendar.ics`));
   return new Response(pageShell(team.name.replace(/\s*\(example\)$/, ""), html, live ? '<meta http-equiv="refresh" content="30">' : ""), { headers: PAGE_HEADERS });
 }

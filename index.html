@@ -233,7 +233,12 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 
 /* ---------- persistence ---------- */
 function loadLocal(){try{const s=JSON.parse(localStorage.getItem(LS));if(s&&s.teams)S=s;}catch(e){}if(!S.firstUse){S.firstUse=Date.now();saveLocal();}}
-function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}}
+let storeErr=false; // set when this device refuses to save (storage full or blocked)
+function saveLocal(){let bad=false;try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){bad=true;}
+  if(bad!==storeErr){storeErr=bad;if(typeof $app!=='undefined'&&$app.firstChild)safeRender();}}
+function storeBanner(){if(!storeErr)return '';
+  return `<div class="notice err" role="alert" style="margin-bottom:10px"><b>This device couldn't save your latest changes.</b> Its storage for the app is full. ${syncOn()?'Your changes are still syncing to your other devices, but ':''}Anything you add may be lost if you close the app. Download a backup now, then delete old teams you no longer need, or clear space in your browser.
+  <div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="backup">Download backup</button><button class="btn sm" data-act="tab" data-tab="teams">Go to teams</button></div></div>`;}
 function touch(id){const t=S.teams[id];const now=Date.now();
   if(t){t.updated=now;const g=ui.view==='game'&&ui.teamId===id&&t.games[ui.gameId];if(g)g.updated=now;else t.meta=now;}
   S.lastChange=now;saveLocal();queueSync();}
@@ -450,6 +455,7 @@ async function syncNow(manual){
   }
 }
 function syncPillHtml(){
+  if(storeErr&&!syncOn())return `<div class="sync err" id="syncpill"><i></i><span>Not saved</span></div>`;
   if(!syncOn())return `<div class="sync" id="syncpill"><i></i><span>Saved on this device</span></div>`;
   if(syncing)return `<div class="sync" id="syncpill"><i style="background:var(--flag)"></i><span>Syncing…</span></div>`;
   if(S.sync.err)return `<button class="sync err" id="syncpill" data-act="goto-sync"><i></i><span>Sync problem</span></button>`;
@@ -636,7 +642,7 @@ function render(){
   document.querySelectorAll('.tabs button').forEach(b=>{b.setAttribute('aria-current',b.dataset.tab===ui.tab?'page':'false');b.classList.toggle('due',due&&b.dataset.tab==='stats');});
   const v=ui.view;
   let body=v==='game'?viewGame():v==='team'?viewTeam():v==='teams'?viewTeams():v==='stats'?viewStats():viewGames();
-  $app.innerHTML=`<header class="top"><div class="brand">Touchline <b>Tally</b></div>${syncPillHtml()}</header>`+body+(ui.modal?viewModal():'');
+  $app.innerHTML=`<header class="top"><div class="brand">Touchline <b>Tally</b></div>${syncPillHtml()}</header>`+storeBanner()+body+(ui.modal?viewModal():'');
 }
 function teamChips(sel,act,list){
   return `<div class="chips" role="group" aria-label="Filter by team"><button class="chip" data-act="${act}" data-v="all" aria-pressed="${sel==='all'}">All teams</button>`+
