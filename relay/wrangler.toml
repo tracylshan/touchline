@@ -14,3 +14,10 @@ binding = "TOUCHLINE_KV"
 id = "c8054e9332b2433eb5e9b11959296f1e"
 
 # SYNC_KEY is a secret, so it isn't stored here. Deploys leave it in place.
+
+# Calendar feeds served by another worker on this account (team-calendar.<you>.workers.dev).
+# Cloudflare doesn't let one workers.dev worker fetch another by its address (error 1042,
+# shown as a 404), so the relay reaches it through this binding instead.
+[[services]]
+binding = "TEAM_CALENDAR"
+service = "team-calendar"

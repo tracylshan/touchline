@@ -42,7 +42,7 @@ export default {
     if (share) return handleTeamPage(share[1], env || {}, new URL(request.url).origin);
     const ics = path.match(/^\/t\/([a-z0-9]{12,40})\/calendar\.ics$/);
     if (ics) return handleTeamCalendar(ics[1], env || {}, new URL(request.url).origin);
-    return handleFeed(request, cors);
+    return handleFeed(request, cors, env || {});
   },
 };
 
@@ -97,7 +97,7 @@ async function sameSecret(a, b) {
 }
 
 /* ---------- calendar feed relay ---------- */
-async function handleFeed(request, cors) {
+async function handleFeed(request, cors, env = {}) {
   if (request.method !== "GET") return new Response("Only GET is supported.", { status: 405, headers: cors });
 
   const raw = new URL(request.url).searchParams.get("url");
@@ -107,6 +107,30 @@ async function handleFeed(request, cors) {
   try { target = new URL(raw.trim().replace(/^webcal:\/\//i, "https://")); }
   catch { return new Response("That is not a valid link.", { status: 400, headers: cors }); }
   if (!/^https?:$/.test(target.protocol)) return new Response("Only http and https links are supported.", { status: 400, headers: cors });
+
+  // A team calendar from this same worker (/t/<id>/calendar.ics) is served directly:
+  // Cloudflare doesn't let a worker fetch its own address, so fetching it would fail with a 404.
+  const self = new URL(request.url);
+  const own = target.host === self.host && target.pathname.replace(/\/+$/, "").match(/^\/t\/([a-z0-9]{12,40})\/calendar\.ics$/);
+  if (own) {
+    const r = await handleTeamCalendar(own[1], env, self.origin);
+    return new Response(r.body, { status: r.status, headers: { ...cors, "Content-Type": r.headers.get("Content-Type") || "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+
+  // Another worker on the same workers.dev subdomain can't be fetched by its address either.
+  // Reach it through a service binding (see wrangler.toml) when there is one.
+  const sub = h => h.endsWith(".workers.dev") ? h.split(".").slice(-3).join(".") : null;
+  if (sub(target.host) && sub(target.host) === sub(self.host)) {
+    const bound = target.host.split(".")[0] === "team-calendar" && env.TEAM_CALENDAR;
+    if (!bound) return new Response("This calendar comes from another worker in your Cloudflare account, which the relay can't load by its address. Add a service binding for it to the relay.", { status: 502, headers: cors });
+    try {
+      const r = await bound.fetch(new Request(target.toString().replace(/^http:/, "https:"), { headers: { "Accept": "text/calendar, text/plain, */*" } }));
+      const text = await r.text();
+      if (!r.ok) return new Response("The calendar worker answered with error " + r.status + ".", { status: 502, headers: cors });
+      if (!/BEGIN:VCALENDAR/i.test(text)) return new Response("That link did not return a calendar.", { status: 422, headers: cors });
+      return new Response(text, { headers: { ...cors, "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "max-age=300" } });
+    } catch (e) { return new Response("Could not reach the calendar worker.", { status: 502, headers: cors }); }
+  }
 
   // Try the link as given; if that fails, try the other of http/https.
   const other = new URL(target); other.protocol = target.protocol === "https:" ? "http:" : "https:";
