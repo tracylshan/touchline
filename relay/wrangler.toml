@@ -1,5 +1,6 @@
 # Cloudflare deploys this worker from GitHub (Workers Builds).
 # Every push to main that changes relay/ redeploys it.
+# First automatic deploy: 2026-12-07.
 name = "touchline-relay"          # must match the worker's name in the dashboard
 main = "worker.js"
 compatibility_date = "2025-09-01"
