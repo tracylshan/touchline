@@ -355,7 +355,8 @@ async function refreshFeeds(){
     try{
       const src=relayUrl()?fetchUrl(String(f.url).trim().replace(/^webcal:\/\//i,'https://')):httpsUrl(f.url);
       const res=await fetch(src,{cache:'no-store',signal:ctl.signal});
-      if(!res.ok)throw new Error('The feed answered with error '+res.status+'. Check the link.');
+      if(!res.ok){let why='';if(relayUrl()){try{why=(await res.text()).trim();}catch(e){}if(why.length>160||/<[a-z!]/i.test(why))why='';}
+        throw new Error(why?why+' Tap "Open feed" to check that the link still works.':relayUrl()&&res.status===502?'The relay could not get this calendar from its server (error 502). Tap "Open feed" to check that the link still works.':'The feed answered with error '+res.status+'. Check the link.');}
       const txt=await res.text();
       if(!/BEGIN:VCALENDAR/i.test(txt))throw new Error('That link did not return a calendar. Check the link.');
       const r=importICS(t.id,f.id,txt,true);
