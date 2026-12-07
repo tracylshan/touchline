@@ -143,6 +143,8 @@ details.fold[open]>summary h2::before{transform:rotate(90deg)}
 details.fold>summary .meta{flex:0 1 auto;min-width:0}
 .fold-head{margin-top:18px;padding-bottom:2px}
 .team-title{display:flex;align-items:center;gap:10px}
+.seasons{align-items:center;gap:6px 8px}
+.seasons .chip{font-size:13px}
 @media (prefers-reduced-motion:reduce){details.fold>summary h2::before{transition:none}}
 abbr{text-decoration:none}
 .assist{border:1px solid var(--flag);background:var(--flag-soft);border-radius:14px;padding:12px;display:grid;gap:8px}
@@ -696,7 +698,10 @@ function viewTeam(){
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
   <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2>
   ${(()=>{const su=standingsList(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su.length&&!sh)return '';
-    return `<div class="row quick">${su.map(x=>`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}</div>
+    return `<div class="row quick">${su.map(x=>`<a class="btn sm" href="${esc(okUrl(x.url))}" target="_blank" rel="noopener">${esc(standingsText(x))} ↗</a>`).join('')}${sh?`<a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a><button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button>`:''}</div>`;})()}
+  ${(()=>{const os=teamsArr(true).filter(o=>o.id!==t.id&&lineageOf(o)===lineageOf(t)).sort((a,b)=>(b.created||0)-(a.created||0));if(!os.length)return '';
+    const prev=os.every(o=>(o.created||0)<(t.created||0)),later=os.every(o=>(o.created||0)>(t.created||0));
+    return `<div class="row seasons"><span class="label">${prev?'Previous seasons':later?'Later seasons':'Other seasons'}</span>${os.map(o=>`<button class="chip" data-act="open-team" data-team="${o.id}"><span class="dot" style="background:${o.color}"></span>${esc(o.name)}</button>`).join('')}</div>`;})()}</div>
 
   <div class="section"><h2>Games</h2>
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}

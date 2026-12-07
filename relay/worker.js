@@ -145,7 +145,10 @@ async function handleTeamPage(id, env) {
   let data; try { data = JSON.parse(raw); } catch { return notFound(); }
   const team = Object.values(data.teams || {}).find(t => t && t.share && t.share.on && t.share.id === id);
   if (!team) return notFound();
-  const { html, live } = renderTeam(team, Date.now());
+  const lin = t => t.lineage || t.id; // seasons made with "Start new season" share a lineage
+  const seasons = Object.values(data.teams || {}).filter(t => t && t.id !== team.id && lin(t) === lin(team) && t.share && t.share.on && t.share.id)
+    .sort((a, b) => (b.created || 0) - (a.created || 0)).map(t => ({ name: t.name.replace(/\s*\(example\)$/, ""), id: t.share.id, earlier: (t.created || 0) < (team.created || 0) }));
+  const { html, live } = renderTeam(team, Date.now(), seasons);
   return new Response(pageShell(team.name.replace(/\s*\(example\)$/, ""), html, live ? '<meta http-equiv="refresh" content="30">' : ""), { headers: PAGE_HEADERS });
 }
 
@@ -180,7 +183,7 @@ function standingsHtml(t) {
   const text = x => !x.label ? "Official standings" : /standing|rank|table/i.test(x.label) ? x.label : x.label + " standings";
   return `<div class="links">${ok.map(x => `<a class="standings" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(text(x))} ↗</a>`).join("")}</div>`;
 }
-function renderTeam(t, now) {
+function renderTeam(t, now, seasons = []) {
   const tz = (t.share && t.share.tz) || "America/Los_Angeles";
   const d = (ts, o) => { try { return new Date(ts).toLocaleString("en-US", { timeZone: tz, ...o }); } catch { return new Date(ts).toUTCString(); } };
   const day = ts => d(ts, { weekday: "short", month: "short", day: "numeric" });
@@ -238,7 +241,7 @@ function renderTeam(t, now) {
 
   const html = `<main class="wrap">
     <header class="hero" style="--team:${safeColor(t.color)}"><div class="eyebrow">Team page</div><h1>${esc(t.name.replace(/\s*\(example\)$/, ""))}</h1>
-    <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${standingsHtml(t)}</header>
+    <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${standingsHtml(t)}${seasons.length ? `<div class="links"><span class="muted">${seasons.every(s => s.earlier) ? "Previous seasons" : seasons.every(s => !s.earlier) ? "Later seasons" : "Other seasons"}:</span>${seasons.map(s => `<a class="standings" href="/t/${encodeURIComponent(s.id)}">${esc(s.name)}</a>`).join("")}</div>` : ""}</header>
     <section><h2>Results</h2>${results || `<p class="muted">No games played yet.</p>`}</section>
     <section><h2>Upcoming</h2>${sched ? `<ul class="sched">${sched}</ul>` : `<p class="muted">No upcoming games.</p>`}</section>
     <section><h2>Season stats</h2>${table}<p class="muted small">GP games played · G goals · A assists · Sh shots · SOG shots on goal (goals count as both)</p></section>
