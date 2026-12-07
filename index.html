@@ -675,7 +675,9 @@ function viewTeam(){
   const plural=(k,w)=>`${k} ${w}${k===1?'':'s'}`;
   const shareSum=!canRefresh?'':!syncOn()?'Needs sync':t.share&&t.share.on?'Link on':'Off';
   return `<div class="section"><div class="back"><button class="btn ghost" data-act="tab" data-tab="teams">‹ Teams</button></div>
-  <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2></div>
+  <h2 class="team-title"><span class="dot" style="width:14px;height:14px;background:${t.color}"></span>${esc(t.name)}</h2>
+  ${(()=>{const su=standingsUrl(t),sh=canRefresh&&syncOn()&&t.share&&t.share.on&&shareLink(t);if(!su&&!sh)return '';
+    return `<div class="row quick">${su?`<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener">Standings ↗</a>`:''}${sh?`<button class="btn sm" data-act="share-copy">${navigator.share&&!window.claude?'Share parents\' link':'Copy parents\' link'}</button><a class="btn sm" href="${esc(sh)}" target="_blank" rel="noopener">Parents' page ↗</a>`:''}</div>`;})()}</div>
 
   <div class="section"><h2>Games</h2>
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
@@ -1201,7 +1203,7 @@ document.addEventListener('click',e=>{
   case 'share-off':if(ui.armed==='share-off'){t.share={...t.share,on:false};ui.armed=null;touch(t.id);syncNow(true);}else arm('share-off');break;
   case 'share-copy':{const link=shareLink(t),el=document.getElementById('shareLink');
     if(navigator.share&&!window.claude){navigator.share({title:t.name+' · team page',url:link}).catch(()=>{});return;}
-    try{navigator.clipboard.writeText(link).then(()=>{b.textContent='Copied';},()=>{el.select();});}catch(e){el.select();}return;}
+    try{navigator.clipboard.writeText(link).then(()=>{b.textContent='Copied';},()=>{if(el)el.select();});}catch(e){if(el)el.select();}return;}
   case 'sync-now':syncNow(true);render();return;
   case 'sync-off':if(ui.armed==='sync-off'){S.sync.on=false;S.sync.key='';S.sync.err=null;ui.armed=null;saveLocal();}else arm('sync-off');break;
   case 'goto-sync':ui.tab='teams';ui.view='teams';render();{const el=document.getElementById('syncSection');if(el)el.scrollIntoView({behavior:'smooth'});}return;
