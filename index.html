@@ -313,13 +313,20 @@ function guessOpp(title,team){
   return{opp:s,home};
 }
 function splitKw(s){return String(s||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);}
+/* ---------- season cutoff: keep last season's games out of a new season ---------- */
+const sinceStr=t=>t.since!==undefined?String(t.since||''):t.prev&&t.created?isoDate(t.created):''; // seasons made with Start new season default to their start date
+const sinceMs=t=>{const v=sinceStr(t);if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return 0;const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d).getTime();};
+function earlierIds(t){const ids=new Set();for(const o of teamsArr(true))if(o.id!==t.id&&lineageOf(o)===lineageOf(t)&&(o.created||0)<(t.created||0))for(const id of Object.keys(o.games||{}))ids.add(id);return ids;}
+const hasTally=g=>(g.goals||[]).length||(g.events||[]).length||g.oppGoals||g.final;
+function oldSeasonGames(t){const cut=sinceMs(t),prev=earlierIds(t);return Object.values(t.games||{}).filter(g=>g.src==='feed'&&!hasTally(g)&&((cut&&g.start<cut)||prev.has(g.id)));}
 function importICS(teamId,feedId,text,quiet){
   const t=S.teams[teamId];if(!t)return;
   const evs=parseICS(text);
   if(!evs.length){if(quiet)throw new Error('The feed returned no events.');ui.notice={teamId,err:true,text:'No events found. Check that this is a calendar (.ics) file.'};render();return;}
   const skip=splitKw(t.skip),only=splitKw(t.only);
-  let added=0,updated=0,skipped=0,upcoming=0;
+  let added=0,updated=0,skipped=0,upcoming=0,older=0;const cut=sinceMs(t),prev=earlierIds(t);
   for(const e of evs){
+    if((cut&&e.start<cut)||prev.has(hash(e.uid+'|'+e.rid))){older++;continue;}
     const lt=(e.title+' '+e.loc).toLowerCase();
     if(skip.some(k=>lt.includes(k))||(only.length&&!only.some(k=>lt.includes(k)))){skipped++;continue;}
     if(e.start>Date.now()-2*3600e3)upcoming++;
@@ -330,8 +337,9 @@ function importICS(teamId,feedId,text,quiet){
   }
   const f=(t.feeds||[]).find(f=>f.id===feedId);if(f)f.last=Date.now();
   const kept=added+updated;
-  if(quiet){t.updated=Date.now();saveLocal();return {added,updated,skipped};}
-  ui.notice={teamId,err:!kept,text:kept?`Imported into ${t.name}: ${added} new, ${updated} updated`+(skipped?`, ${skipped} skipped by your filters`:'')+`. ${upcoming} upcoming, ${kept-upcoming} already played. They are listed under Games above.`
+  if(quiet){t.updated=Date.now();saveLocal();return {added,updated,skipped,older};}
+  ui.notice={teamId,err:!kept,text:kept?`Imported into ${t.name}: ${added} new, ${updated} updated`+(skipped?`, ${skipped} skipped by your filters`:'')+(older?`, ${older} from earlier seasons skipped`:'')+`. ${upcoming} upcoming, ${kept-upcoming} already played. They are listed under Games above.`
+    :older&&!skipped?`Found ${evs.length} events, all from before this season (${fmtDay(cut||Date.now())}). Change "Skip games before" below if this season started earlier.`
     :`Found ${evs.length} events but your filters skipped all of them. Clear the "Skip" or "Only" box below and import again.`};
   ui.paste=null;touch(teamId);render();
 }
@@ -360,7 +368,7 @@ async function refreshFeeds(){
       const txt=await res.text();
       if(!/BEGIN:VCALENDAR/i.test(txt))throw new Error('That link did not return a calendar. Check the link.');
       const r=importICS(t.id,f.id,txt,true);
-      f.auto={ok:Date.now(),msg:`${r.added} new, ${r.updated} updated`+(r.skipped?`, ${r.skipped} skipped`:'')};ok++;
+      f.auto={ok:Date.now(),msg:`${r.added} new, ${r.updated} updated`+(r.skipped?`, ${r.skipped} skipped`:'')+(r.older?`, ${r.older} from earlier seasons skipped`:'')};ok++;
     }catch(e){
       const blocked=e instanceof TypeError||e.name==='TypeError';
       f.auto={ok:f.auto&&f.auto.ok||null,err:e.name==='AbortError'?'The feed took too long to answer.':blocked?(relayUrl()?'Could not reach the feed relay. Check the relay address on the Teams tab, or check that you are online.':'This browser could not read the feed. The calendar server does not allow web apps to load it directly, or you are offline. Use "Import .ics file", or set a feed relay on the Teams tab.'):e.message};bad++;
@@ -707,6 +715,7 @@ function viewTeam(){
     return `<div class="row seasons"><span class="label">${prev?'Previous seasons':later?'Later seasons':'Other seasons'}</span>${os.map(o=>`<button class="chip" data-act="open-team" data-team="${o.id}"><span class="dot" style="background:${o.color}"></span>${esc(o.name)}</button>`).join('')}</div>`;})()}</div>
 
   <div class="section"><h2>Games</h2>
+  ${(()=>{const old=oldSeasonGames(t);if(!old.length)return '';return `<div class="notice" role="status">${old.length} game${old.length===1?' looks':'s look'} like ${t.prev?'last season':'an earlier season'}${sinceMs(t)?` (before ${fmtDay(sinceMs(t))})`:''}. Games with goals or stats are kept.<div class="row" style="margin-top:8px"><button class="btn sm ${ui.armed==='old-clean'?'armed':'primary'}" data-act="old-clean">${ui.armed==='old-clean'?`Tap again to remove ${old.length}`:`Remove ${old.length} old game${old.length===1?'':'s'}`}</button></div></div>`;})()}
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
   ${past.length?`<details class="who" id="fold-played" data-fold="${t.id}:played" ${(ui.folds||{})[t.id+':played']?'open':''}><summary><span class="label">Played</span> <span class="meta" style="display:inline">${past.length}</span></summary>
     <div class="list" style="margin-top:10px">${past.map(g=>gameRow(t,g)).join('')}</div></details>`:''}
@@ -741,7 +750,9 @@ function viewTeam(){
   <label class="field" style="flex:2 1 220px"><span class="label">Feed link (optional)</span><input type="url" id="fUrl" name="url" placeholder="webcal://…  or  https://….ics"></label><button class="btn primary">Add calendar</button></form>
   <div class="row"><label class="field"><span class="label">Skip events containing</span><input type="text" id="tSkip" data-field="team-skip" value="${esc(t.skip||'')}" placeholder="practice, training"></label>
   <label class="field"><span class="label">Only events containing</span><input type="text" id="tOnly" data-field="team-only" value="${esc(t.only||'')}" placeholder="leave blank for all"></label></div>
-  <p class="help">Separate words with commas. Filters apply on the next import.</p>`,!!n||!!feedErr||!!ui.paste)}
+  <p class="help">Separate words with commas. Filters apply on the next import.</p>
+  <div class="row" style="align-items:end"><label class="field" style="flex:0 1 190px"><span class="label">Skip games before</span><input type="date" id="tSince" data-field="team-since" value="${esc(sinceStr(t))}"></label>${sinceStr(t)?'<button class="btn sm ghost" data-act="since-clear">Clear</button>':''}</div>
+  <p class="help">Imports leave out games before this date${t.prev?', and any game already in a previous season. A new season sets this to the day you started it':''}. Leave it blank to import everything.</p>`,!!n||!!feedErr||!!ui.paste)}
   ${fold(t,'fmt','Game format',esc(fmtText(fmt)),(()=>{const f=fmt;const is=(p,l)=>f.periods===p&&f.len===l;return `<div class="chips" style="flex-wrap:wrap"><button class="chip" data-act="fmt-preset" data-v="4x12" aria-pressed="${is(4,12)}">4 × 12 min quarters</button><button class="chip" data-act="fmt-preset" data-v="2x25" aria-pressed="${is(2,25)}">2 × 25 min halves</button><button class="chip" data-act="fmt-preset" data-v="2x30" aria-pressed="${is(2,30)}">2 × 30 min halves</button></div>
   <div class="row" style="align-items:end"><label class="field" style="flex:0 1 150px"><span class="label">Periods</span><select id="tPer" data-field="team-periods"><option value="4" ${f.periods===4?'selected':''}>4 quarters</option><option value="2" ${f.periods===2?'selected':''}>2 halves</option></select></label>
   <label class="field" style="flex:0 1 110px"><span class="label">Minutes each</span><input type="number" id="tLen" data-field="team-len" min="1" max="60" value="${f.len}"></label></div>
@@ -1223,6 +1234,8 @@ document.addEventListener('click',e=>{
   case 'open-team':ui.teamId=b.dataset.team;ui.view='team';ui.tab='teams';ui.armed=null;ui.notice=null;ui.rosterNotice=null;ui.paste=null;ui.pasteRoster=false;ui.newSeason=false;ui.editPlayer=null;window.scrollTo(0,0);break;
   case 'back':ui.view=ui.tab==='teams'?'team':ui.tab;ui.assistFor=null;ui.afterFinal=null;break;
   case 'color':t.color=v;touch(t.id);break;
+  case 'since-clear':t.since='';touch(t.id);break;
+  case 'old-clean':if(ui.armed==='old-clean'){const now=Date.now();for(const g of oldSeasonGames(t)){delete t.games[g.id];(t.delGames=t.delGames||{})[g.id]=now;}t.meta=now;ui.armed=null;touch(t.id);}else arm('old-clean');break;
   case 'stand-add':{const a=standingsEdit(t);a.push({id:rid(),label:'',url:''});ui.standFocus=true;touch(t.id);render();ui.standFocus=false;const el=document.getElementById('stL'+(a.length-1));if(el)el.focus();return;}
   case 'stand-del':if(ui.armed==='st'+v){t.standingsLinks=standingsEdit(t).filter(x=>x.id!==v);ui.armed=null;touch(t.id);}else arm('st'+v);break;
   case 'edit-player':ui.editPlayer=v;ui.armed=null;render();{const el=document.getElementById('epName');if(el){el.focus();el.select();}}return;
@@ -1309,7 +1322,7 @@ document.addEventListener('submit',e=>{
     const keep=new Set(new FormData(f).getAll('keep'));const id='t_'+rid();
     const nt={id,name:d.name.trim()||seasonName(t.name),color:t.color,format:t.format,standings:t.standings,standingsLinks:t.standingsLinks&&clone(t.standingsLinks),share:undefined,lineage:lineageOf(t),prev:t.id,
       players:t.players.filter(p=>keep.has(p.id)).map(p=>({id:'p_'+rid(),key:pkey(p),num:p.num,name:p.name})),
-      feeds:[],games:{},skip:t.skip,only:t.only,created:Date.now()};
+      feeds:[],games:{},skip:t.skip,only:t.only,since:isoDate(Date.now()),created:Date.now()};
     if((d.feedLabel||'').trim()||(d.feedUrl||'').trim())nt.feeds.push({id:'f_'+rid(),label:(d.feedLabel||'').trim()||'Season calendar',url:(d.feedUrl||'').trim(),last:null});
     S.teams[id]=nt;touch(id);
     if(d.archive){t.archived=true;touch(t.id);if(ui.filter===t.id)ui.filter='all';}
@@ -1344,6 +1357,7 @@ document.addEventListener('change',e=>{
   else if(k==='game-periods'&&g){g.format={...fmtOf(t,g),periods:+el.value};render();}
   else if(k==='game-len'&&g){const n=Math.round(+el.value);if(n>=1&&n<=60)g.format={...fmtOf(t,g),len:n};render();}
   else if(k==='team-only')t.only=el.value;
+  else if(k==='team-since'){t.since=el.value||'';render();}
   else if(k==='game-opp'&&g){g.opp=el.value.trim();g.oppEdited=true;}
   else if(k==='game-loc'&&g)g.loc=el.value.trim();
   else if(k==='game-desc'&&g){const d=el.value.trim();if(d)g.desc=d;else delete g.desc;render();}
