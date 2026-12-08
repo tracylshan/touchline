@@ -377,8 +377,8 @@ function renderTeam(t, now, seasons = [], cal = null) {
   const html = `<main class="wrap">
     <header class="hero" style="--team:${safeColor(t.color)}"><div class="eyebrow">Team page</div><h1>${esc(t.name.replace(/\s*\(example\)$/, ""))}</h1>
     <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${cal ? `<div class="subcal"><span class="eyebrow">Add games to calendar</span><a class="btn" href="${esc(cal.apple)}">Apple</a><a class="btn" href="${esc(cal.google)}" target="_blank" rel="noopener noreferrer">Google ↗</a></div>` : ""}${standingsHtml(t)}${seasons.length ? `<div class="links"><span class="muted">${seasons.every(s => s.earlier) ? "Previous seasons" : seasons.every(s => !s.earlier) ? "Later seasons" : "Other seasons"}:</span>${seasons.map(s => `<a class="standings" href="/t/${encodeURIComponent(s.id)}">${esc(s.name)}</a>`).join("")}</div>` : ""}</header>
-    <section><h2>Results</h2>${results || `<p class="muted">No games played yet.</p>`}</section>
     <section><h2>Upcoming</h2>${sched ? `<ul class="sched">${sched}</ul>` : `<p class="muted">No upcoming games.</p>`}</section>
+    <section><h2>Results</h2>${results || `<p class="muted">No games played yet.</p>`}</section>
     <section><h2>Season stats</h2>${table}<p class="muted small">GP games played · G goals · A assists · Sh shots · SOG shots on goal (goals count as both)</p></section>
     <footer class="muted small">Updated ${esc(day(now))}, ${esc(time(now))}${live ? " · refreshes every 30 seconds during games" : ""} · Touchline Tally</footer>
   </main>`;
