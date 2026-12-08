@@ -731,9 +731,11 @@ function viewTeam(){
   ${up.length?`<div class="list">${up.map(g=>gameRow(t,g)).join('')}</div>`:`<p class="help">${gs.length?'No upcoming games.':'No games yet. Import a calendar under Game calendars below, or add a game here.'}</p>`}
   ${past.length?`<details class="who" id="fold-played" data-fold="${t.id}:played" ${(ui.folds||{})[t.id+':played']?'open':''}><summary><span class="label">Played</span> <span class="meta" style="display:inline">${past.length}</span></summary>
     <div class="list" style="margin-top:10px">${past.map(g=>gameRow(t,g)).join('')}</div></details>`:''}
-  <form class="row" data-form="add-game" style="align-items:end"><label class="field"><span class="label">Date</span><input type="date" id="gDate" name="date" required value="${isoDate(Date.now())}"></label>
+  ${(()=>{const k=t.id+':addgame',f=ui.folds||{},open=k in f?f[k]:!gs.length;
+    return `<details class="who" id="fold-addgame" data-fold="${k}" ${open?'open':''}><summary><span class="label">Add a game</span></summary>
+  <form class="row" data-form="add-game" style="align-items:end;margin-top:10px"><label class="field"><span class="label">Date</span><input type="date" id="gDate" name="date" required value="${isoDate(Date.now())}"></label>
   <label class="field" style="flex:0 1 120px"><span class="label">Time</span><input type="time" id="gTime" name="time" value="09:00"></label>
-  <label class="field"><span class="label">Opponent</span><input type="text" id="gOpp" name="opp" required></label><button class="btn primary">Add game</button></form></div>
+  <label class="field"><span class="label">Opponent</span><input type="text" id="gOpp" name="opp" required></label><button class="btn primary">Add game</button></form></details>`;})()}</div>
 
   <div class="section"><h2>Players</h2>
   ${t.players.length?`<div class="list">${t.players.map(p=>ui.editPlayer===p.id?`<form class="logrow" data-form="edit-player" data-v="${p.id}" style="flex-wrap:wrap">
@@ -741,16 +743,18 @@ function viewTeam(){
     <label class="field"><span class="label">Name</span><input type="text" id="epName" name="name" required value="${esc(p.name)}"></label>
     <div class="row" style="align-self:end"><button class="btn sm primary">Save</button><button type="button" class="btn sm ghost" data-act="edit-player-cancel">Cancel</button></div></form>`
   :`<div class="logrow"><span class="t" style="width:auto"><b>${esc(p.num||'–')}</b></span><span class="w">${esc(p.name)}</span><button class="btn sm ghost" data-act="edit-player" data-v="${p.id}">Edit</button><button class="btn sm ghost ${ui.armed==='p'+p.id?'armed':'danger'}" data-act="del-player" data-v="${p.id}">${ui.armed==='p'+p.id?'Tap to remove':'Remove'}</button></div>`).join('')}</div>`:`<p class="help">No players yet. Add the kids you want to track; you can leave out the rest of the roster.</p>`}
-  <form class="row" data-form="add-player" style="align-items:end"><label class="field" style="flex:0 0 76px"><span class="label">No.</span><input type="text" inputmode="numeric" id="pNum" name="num" maxlength="3"></label>
+  ${(()=>{const k=t.id+':addplayer',f=ui.folds||{},open=k in f?f[k]:!t.players.length;
+    return `<details class="who" id="fold-addplayer" data-fold="${k}" ${open?'open':''}><summary><span class="label">Add players</span> <span class="meta" style="display:inline">${plural(t.players.length,'player')} on the team</span></summary>
+  <form class="row" data-form="add-player" style="align-items:end;margin-top:10px"><label class="field" style="flex:0 0 76px"><span class="label">No.</span><input type="text" inputmode="numeric" id="pNum" name="num" maxlength="3"></label>
   <label class="field"><span class="label">Player name</span><input type="text" id="pName" name="name" required></label><button class="btn primary">Add</button></form>
   ${ui.rosterNotice&&ui.rosterNotice.teamId===t.id?`<div class="notice ${ui.rosterNotice.err?'err':''}" role="status">${esc(ui.rosterNotice.text)}</div>`:''}
   ${(()=>{const rp=returningPlayers(t);if(!rp.length)return '';const k=t.id+':returning';
     return `<details class="who" data-fold="${k}" ${(ui.folds||{})[k]?'open':''}><summary><span class="label">Returning players</span> <span class="meta" style="display:inline">${rp.length} from earlier seasons</span></summary>
     <div class="section" style="padding-bottom:0"><p class="help">Tap a player to add them back. Their career stats stay linked, even if they skipped a season.</p>
     <div class="chips" style="flex-wrap:wrap">${rp.map(p=>`<button class="chip" data-act="add-returning" data-v="${esc(p.key)}" title="Last on ${esc(p.season)}">${p.num?`<b>#${esc(p.num)}</b> `:''}${esc(p.name)} <span style="font-weight:400;opacity:.7">+</span></button>`).join('')}</div></div></details>`;})()}
-  <div class="row"><button class="btn sm" data-act="roster-file">Import roster CSV</button><button class="btn sm" data-act="roster-paste">${ui.pasteRoster?'Cancel paste':'Paste roster'}</button></div>
+  <div class="row" style="margin-top:10px"><button class="btn sm" data-act="roster-file">Import roster CSV</button><button class="btn sm" data-act="roster-paste">${ui.pasteRoster?'Cancel paste':'Paste roster'}</button></div>
   ${ui.pasteRoster?`<textarea id="rosterBox" placeholder="Name,Number&#10;Maya Chen,4&#10;Leo Ortiz,7"></textarea><div><button class="btn sm primary" data-act="roster-go">Import pasted roster</button></div>`:''}
-  <p class="help">CSV with a Name (or First and Last) column and a Number or Jersey column. Spreadsheet exports and rows copied from a team app work. Matching names update their number.</p></div>
+  <p class="help">CSV with a Name (or First and Last) column and a Number or Jersey column. Spreadsheet exports and rows copied from a team app work. Matching names update their number.</p></details>`;})()}</div>
 
   ${captainSection(t)}
 
