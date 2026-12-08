@@ -370,15 +370,18 @@ function renderTeam(t, now, seasons = [], cal = null) {
       ${goals ? `<ol class="goals">${goals}</ol>` : ""}</article>`;
   };
 
-  const results = played.slice().reverse().map(gameCard).join("");
+  const liveNow = g => { const c = g.clock; return c && ["running", "paused", "break", "over"].includes(c.state) && !g.final; };
+  const liveCards = played.filter(liveNow).map(gameCard).join("");
+  const results = played.filter(g => !liveNow(g)).reverse().map(gameCard).join("");
   const sched = upcoming.map(g => `<li><span class="u-date">${esc(day(g.start))}</span><span class="u-opp">${opp(g)}</span>${g.desc ? `<span class="muted small g-desc">${esc(g.desc)}</span>` : ""}<span class="muted small">${g.allDay ? "" : esc(time(g.start))}${g.loc ? " · " + esc(g.loc) : ""}</span>${cap(g) ? `<span class="small cap"><span class="cb">C</span> Captain: ${esc(cap(g))}</span>` : ""}</li>`).join("");
   const table = rows.length ? `<div class="tbl"><table><thead><tr><th>Player</th><th class="n">GP</th><th class="n">G</th><th class="n">A</th><th class="n">Sh</th><th class="n">SOG</th><th class="n">Saves</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.p.name)}</b>${r.p.num ? ` <span class="muted">#${esc(r.p.num)}</span>` : ""}</td><td class="n">${r.gp}</td><td class="n"><b>${r.g}</b></td><td class="n">${r.a}</td><td class="n">${r.sh}</td><td class="n">${r.sog}</td><td class="n">${r.sv}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No players listed yet.</p>`;
 
   const html = `<main class="wrap">
     <header class="hero" style="--team:${safeColor(t.color)}"><div class="eyebrow">Team page</div><h1>${esc(t.name.replace(/\s*\(example\)$/, ""))}</h1>
     <div class="record"><span class="big">${w}-${l}-${dr}</span><span class="muted">W-L-D · ${gf} for, ${ga} against</span></div>${cal ? `<div class="subcal"><span class="eyebrow">Add games to calendar</span><a class="btn" href="${esc(cal.apple)}">Apple</a><a class="btn" href="${esc(cal.google)}" target="_blank" rel="noopener noreferrer">Google ↗</a></div>` : ""}${standingsHtml(t)}${seasons.length ? `<div class="links"><span class="muted">${seasons.every(s => s.earlier) ? "Previous seasons" : seasons.every(s => !s.earlier) ? "Later seasons" : "Other seasons"}:</span>${seasons.map(s => `<a class="standings" href="/t/${encodeURIComponent(s.id)}">${esc(s.name)}</a>`).join("")}</div>` : ""}</header>
+    ${liveCards ? `<section><h2>Live now</h2>${liveCards}</section>` : ""}
     <section><h2>Upcoming</h2>${sched ? `<ul class="sched">${sched}</ul>` : `<p class="muted">No upcoming games.</p>`}</section>
-    <section><h2>Results</h2>${results || `<p class="muted">No games played yet.</p>`}</section>
+    <section><h2>Results</h2>${results || `<p class="muted">${liveCards ? "No finished games yet." : "No games played yet."}</p>`}</section>
     <section><h2>Season stats</h2>${table}<p class="muted small">GP games played · G goals · A assists · Sh shots · SOG shots on goal (goals count as both)</p></section>
     <footer class="muted small">Updated ${esc(day(now))}, ${esc(time(now))}${live ? " · refreshes every 30 seconds during games" : ""} · Touchline Tally</footer>
   </main>`;
